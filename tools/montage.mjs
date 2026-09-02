@@ -133,25 +133,38 @@ const SHOTS = [
       const T = g.landed.t;
       Object.defineProperty(g.landed, 't', { get: () => T, set: () => {}, configurable: true });
       g.disembark();
-      g.player.pos.set(150, 0, 170); g.player.yaw = Math.atan2(-150, -170) + 0.35; g.player.pitch = -0.04;
+      // 78 m aft of the ship on open grass, walking up to it: the hull grows
+      // from a shape between the trees to a wall of plating and gear
+      g.player.pos.set(2.0, 0, 78); g.player.yaw = 0.0; g.player.pitch = 0.04;
     `,
     drive: `
       if (i > 5) K.hold('thrUp');
-      if (i > 5) K.mouse(Math.sin(i * 0.05) * 1.4 - 1.0, Math.cos(i * 0.06) * 0.5);
+      if (i > 5) K.mouse(Math.sin(i * 0.05) * 1.2, Math.cos(i * 0.06) * 0.4);
+      if (i > 150) K.mouse(0.0, -0.9);   // eyes up as the hull fills the frame
     `,
   },
   {
     name: '05-flyby', secs: 8,
-    /* Chase view, flying: throttle up and bank across the planet. */
+    /* Flying, seen from a camera riding just off the sunlit flank: throttle
+       up, roll and yaw across a lit world. The camera is fixed to the hull
+       (inspect with no subject is hull-local), so every puff, ember and
+       tumbling shard the manoeuvre produces is in frame and the hull is lit. */
     setup: `
       g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
       g.mode = 'exterior';
-      g.pose({ kind: 'terran', dist: 2.4, phase: 62, elev: 6 });
+      g.pose({ kind: 'terran', dist: 2.6, phase: 118, elev: 6 });
+      const V = g.ship.absPos.constructor, Q = g.ship.quat.constructor;
+      const ts = new V().copy(g.star.absPos).sub(g.ship.absPos).normalize()
+        .applyQuaternion(new Q().copy(g.ship.quat).invert());
+      const d = new V().copy(ts).multiplyScalar(0.6).add(new V(0.5, 0.3, -0.6)).normalize();
+      g.inspect({ dist: 1.35, az: Math.atan2(d.x, d.z) * 180 / Math.PI,
+        el: Math.asin(Math.max(-1, Math.min(1, d.y))) * 180 / Math.PI, fov: 40 });
+      g.ship.throttle = 0.25;
     `,
     drive: `
       K.hold('thrUp');
-      if (i > 15 && i < 200) K.hold('rollR');
-      if (i > 15 && i < 210) K.mouse(6.0, -0.9);
+      if (i > 15 && i < 200) K.hold('rollL');
+      if (i > 15 && i < 210) K.mouse(4.5, -0.6);
     `,
   },
   {
