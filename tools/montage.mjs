@@ -29,22 +29,30 @@ const ONLY = opt('only', null);
 const OUT = 'shots/montage';
 fs.mkdirSync(OUT, { recursive: true });
 
-/* The shots. Each is a camera move a viewer can follow, held long enough for
-   the wipe to cross the frame. Impressive first: the flight deck with a world
-   in the glass, then the habitat walk, then standing on the planet, then the
-   ship, then the deep field. */
+/* The shots.
 
+   Every one of them is *played*, not posed: the drive() of each shot feeds
+   held keys and mouse deltas into the game's own Input each frame, the same
+   way a hand would, and the player/ship respond through their real movement,
+   collision and flight models. Camera moves that lerp a position through the
+   scene clip through seats and trees and read as a rail; a walked one cannot,
+   because _tryMove will not let the player into a locker. Both builds get the
+   identical key/mouse stream at the identical fixed step, which is what keeps
+   the halves of the wipe aligned.
+
+   Conventions: dx>0 turns the head right, dy>0 pitches it down (Player.look).
+   At the helm the same deltas go to the flight stick instead. */
 /* Aim the hull at the current pose target with the star to screen left and
    the planet pitched up into the glass. Runs in the page; shared by the
    deck and habitat shots. Both builds expose the same ship/star/target. */
-const DECK_AIM = `(g) => {
+const DECK_AIM = `(g, tilt = 0.30) => {
   const V = g.ship.absPos.constructor, M4 = g.camera.matrixWorld.constructor;
   const ts = new V().copy(g.star.absPos).sub(g.ship.absPos).normalize();
   const tp = new V().copy(g.target.absPos).sub(g.ship.absPos).normalize();
   let f = tp.clone();
   const r = new V().copy(ts).addScaledVector(f, -ts.dot(f)).normalize().negate();
   let up = new V().crossVectors(r, f).normalize();
-  f = new V().copy(f).addScaledVector(up, -0.30).normalize();
+  f = new V().copy(f).addScaledVector(up, -tilt).normalize();
   up = new V().crossVectors(r, f).normalize();
   g.ship.quat.setFromRotationMatrix(new M4().lookAt(new V(0, 0, 0), f, up));
 }`;
@@ -52,61 +60,70 @@ const DECK_AIM = `(g) => {
 const SHOTS = [
   {
     name: '01-deck', secs: 9,
-    /* The flight deck with a world filling the glass. The hull is aimed at
-       the planet and pitched down so the planet rides in the upper two thirds
-       of the windscreen and the consoles hold the bottom; rolled so the star,
-       130 degrees off to one side at this phase, lights it from screen left.
-       The walk comes forward off the deck's aft end so the planet is revealed
-       past the seat and grows as the glass fills the frame. */
+    /* Walk forward out of the corridor onto the flight deck with a world
+       filling the glass; stop short of the seat and look up into it. */
     setup: `
       g.director.stop(); g.setLayer('hud', false);
       g.mode = 'walk'; g.player.mode = 'walk';
       g.pose({ kind: 'terran', dist: 1.35, phase: 50, elev: 8 });
       DECK_AIM(g);
-      g.player.pos.set(0.45, 0, -2.0); g.player.yaw = -0.08; g.player.pitch = 0.02;
+      g.player.pos.set(0.22, 0, -0.30); g.player.yaw = 0.0; g.player.pitch = 0.0;
     `,
-    frame: `
-      const t = EASE(p);
-      g.player.pos.set(LERP(0.45, -0.2, t), 0, LERP(-2.0, -5.0, t));
-      g.player.yaw = LERP(-0.08, 0.05, t);
-      g.player.pitch = LERP(0.02, 0.10, t);
+    drive: `
+      if (i > 8 && i < 112) K.hold('thrUp');
+      // drift to port so the glass, not the seat back, ends up ahead
+      if (i > 40 && i < 112) K.hold('yawL');
+      // a walker's head is never still: a slow wander while moving
+      if (i > 8 && i < 112) K.mouse(Math.sin(i * 0.09) * 1.6, Math.cos(i * 0.07) * 0.5);
+      // stopped: a beat, then lift the eyes into the glass
+      if (i >= 118 && i < 190) K.mouse(0.6, -1.5);
     `,
   },
   {
     name: '02-habitat', secs: 9,
-    /* The habitat, walked forward toward the flight deck so the corridor's
-       fittings pass close and the shot ends on the planet through the hatch. */
+    /* Walk the habitat forward from its aft end, looking left along the
+       lockers, right past the porthole, and ahead to the deck. */
     setup: `
       g.director.stop(); g.setLayer('hud', false);
       g.mode = 'walk'; g.player.mode = 'walk';
       g.pose({ kind: 'terran', dist: 1.35, phase: 50, elev: 8 });
       DECK_AIM(g);
-      g.player.pos.set(0.4, 0, 5.2); g.player.yaw = 0.35; g.player.pitch = -0.06;
+      g.player.pos.set(0.30, 0, 6.35); g.player.yaw = 0.12; g.player.pitch = -0.04;
     `,
-    frame: `
-      const t = EASE(p);
-      g.player.pos.set(LERP(0.4, -0.15, t), 0, LERP(5.2, 0.4, t));
-      g.player.yaw = LERP(0.35, -0.04, t);
-      g.player.pitch = LERP(-0.06, 0.04, t);
+    drive: `
+      if (i > 6 && i < 150) K.hold('thrUp');
+      if (i > 15 && i < 60) K.mouse(-4.2, 0.25);      // left, along the lockers
+      if (i >= 75 && i < 135) K.mouse(5.2, -0.35);    // back right, past the port
+      if (i >= 150 && i < 200) K.mouse(-2.9, -0.2);   // and ahead to the deck
+      if (i > 6 && i < 150) K.mouse(Math.sin(i * 0.11) * 0.9, Math.cos(i * 0.08) * 0.35);
     `,
   },
   {
-    name: '03-orbit', secs: 8,
-    /* Mostly lit, so the wipe crosses planet on both sides of the line: at
-       phase 74-96 the terminator sat mid-frame and the old half of the wipe
-       was the night side, which the old build draws as nothing at all. */
+    name: '03-helm', secs: 9,
+    /* Take the helm and fly: sit, then swing the nose so the world crosses
+       the canopy while the throttle comes up. The hands follow the stick and
+       the RCS answers the turn. */
     setup: `
       g.director.stop(); g.setLayer('hud', false);
-      g.mode = 'exterior';
-      g.pose({ kind: 'terran', dist: 2.1, phase: 52, elev: 10, frame: 1.6 });
+      g.mode = 'walk'; g.player.mode = 'walk';
+      g.pose({ kind: 'terran', dist: 1.6, phase: 55, elev: 8 });
+      DECK_AIM(g, 0.10);   // lower in the glass: the console has to stay in frame
+      const st = g.interior.stations.find((x) => x.id === 'seat');
+      g.player.pos.set(st.pos.x + 0.05, 0, st.pos.z + 0.55); g.player.yaw = 0.0; g.player.pitch = -0.05;
+      g.interact();
     `,
-    frame: `
-      const t = EASE(p);
-      g.pose({ kind: 'terran', dist: LERP(2.1, 1.75, t), phase: LERP(52, 70, t), elev: LERP(10, 4, t), frame: 1.6 });
+    drive: `
+      // a gentle turn to starboard: the world crosses the glass and stays in it
+      if (i > 30 && i < 170) K.mouse(1.5, 0.0);
+      if (i > 60 && i < 200) K.hold('thrUp');
+      if (i > 170 && i < 250) K.mouse(-0.9, -0.25);
     `,
   },
   {
     name: '04-landed', secs: 9,
+    /* On the ground: step off toward the landing site across open ground,
+       looking around as you go. The route runs over open savannah, not
+       through the trees. */
     setup: `
       g.director.stop(); g.setLayer('hud', false);
       g.mode = 'exterior';
@@ -116,55 +133,45 @@ const SHOTS = [
       const T = g.landed.t;
       Object.defineProperty(g.landed, 't', { get: () => T, set: () => {}, configurable: true });
       g.disembark();
-      g.player.pos.set(88, 0, 104); g.player.yaw = Math.atan2(-88, -104); g.player.pitch = -0.02;
+      g.player.pos.set(150, 0, 170); g.player.yaw = Math.atan2(-150, -170) + 0.35; g.player.pitch = -0.04;
     `,
-    frame: `
-      const t = EASE(p);
-      g.player.pos.set(LERP(88, 42, t), 0, LERP(104, 50, t));
-      g.player.yaw = Math.atan2(-g.player.pos.x, -g.player.pos.z) + LERP(-0.25, 0.20, t);
-      g.player.pitch = LERP(-0.04, 0.02, t);
+    drive: `
+      if (i > 5) K.hold('thrUp');
+      if (i > 5) K.mouse(Math.sin(i * 0.05) * 1.4 - 1.0, Math.cos(i * 0.06) * 0.5);
     `,
   },
   {
-    name: '05-ship', secs: 8,
+    name: '05-flyby', secs: 8,
+    /* Chase view, flying: throttle up and bank across the planet. */
     setup: `
-      g.director.stop(); g.setLayer('hud', false);
-      if (g.landed) g.liftOff({ now: true });
+      g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
       g.mode = 'exterior';
-      g.pose({ kind: 'terran', dist: 7.0, phase: 84, elev: 8 });
-      g.inspect({ dist: 1.5, az: 200, el: 12, fov: 30 });
+      g.pose({ kind: 'terran', dist: 2.4, phase: 62, elev: 6 });
     `,
-    frame: `
-      const t = EASE(p);
-      g.inspect({ dist: LERP(1.5, 1.15, t), az: LERP(200, 240, t), el: LERP(12, 18, t), fov: 30 });
+    drive: `
+      K.hold('thrUp');
+      if (i > 15 && i < 200) K.hold('rollR');
+      if (i > 15 && i < 210) K.mouse(6.0, -0.9);
     `,
   },
   {
-    name: '06-deep', secs: 8,
-    /* The hull against a crescent world with the star just past its limb.
-       inspect()'s az/el are hull-local when there is no subject, so the
-       camera is derived from where the star and planet actually are: behind
-       the ship on the line between them, swung across the shot so the star
-       slides past the silhouette. Phase 140 keeps a sliver of lit surface. */
+    name: '06-crescent', secs: 8,
+    /* Chase view toward a crescent with the star past its limb; a slow yaw
+       walks the star behind the silhouette and out the other side. */
     setup: `
       g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
       g.mode = 'exterior';
       g.pose({ kind: 'terran', dist: 3.0, phase: 140, elev: 0 });
-      g.inspect({ dist: 1.5, az: 0, el: 6, fov: 40 });
+      const V = g.ship.absPos.constructor;
+      const ts = new V().copy(g.star.absPos).sub(g.ship.absPos).normalize();
+      const tp = new V().copy(g.target.absPos).sub(g.ship.absPos).normalize();
+      const f = new V().copy(ts).multiplyScalar(0.55).add(tp).normalize();
+      g.ship.quat.setFromUnitVectors(new V(0, 0, -1), f);
     `,
-    frame: `
-      const t = EASE(p);
-      const V = g.ship.absPos.constructor, Q = g.ship.quat.constructor;
-      const inv = new Q().copy(g.ship.quat).invert();
-      const ts = new V().copy(g.star.absPos).sub(g.ship.absPos).normalize().applyQuaternion(inv);
-      const tp = new V().copy(g.target.absPos).sub(g.ship.absPos).normalize().applyQuaternion(inv);
-      const n = new V().copy(ts).multiplyScalar(0.5).add(tp).normalize().negate();
-      const a = new V().crossVectors(n, new V(0, 1, 0)).normalize();
-      const up = new V().crossVectors(a, n).normalize();
-      const d = n.clone().applyQuaternion(new Q().setFromAxisAngle(up, LERP(-0.12, 0.16, t)))
-        .applyQuaternion(new Q().setFromAxisAngle(a, LERP(0.10, 0.16, t)));
-      g.inspect({ dist: LERP(1.6, 1.3, t), az: Math.atan2(d.x, d.z) * 180 / Math.PI,
-        el: Math.asin(Math.max(-1, Math.min(1, d.y))) * 180 / Math.PI, fov: 40 });
+    drive: `
+      // turn to port: the star walks behind the hull and out the other side
+      if (i > 10) K.mouse(-1.1, 0.0);
+      if (i > 40 && i < 160) K.hold('thrUp');
     `,
   },
 ];
@@ -206,14 +213,20 @@ async function record() {
     const n = Math.round(shot.secs * FPS);
     const t0 = Date.now();
     for (let i = 0; i < n; i++) {
-      await page.evaluate(([src, p]) => {
+      await page.evaluate(([src, i, n]) => {
         const g = window.__game;
-        const EASE = (t) => t * t * (3 - 2 * t);
-        const LERP = (a, b, t) => a + (b - a) * t;
+        const inp = g.input;
+        // keys are re-asserted every frame: whatever drive() does not hold is up
+        inp.keys.clear();
+        const K = {
+          hold: (a) => inp.keys.add(a),
+          tap: (code) => inp.pressed.add('code:' + code),
+          mouse: (dx, dy) => { inp._mdx += dx; inp._mdy += dy; },
+        };
         // eslint-disable-next-line no-new-func
-        new Function('g', 'p', 'EASE', 'LERP', src)(g, p, EASE, LERP);
+        new Function('g', 'i', 'n', 'K', src)(g, i, n, K);
         window.__step();
-      }, [shot.frame, i / Math.max(1, n - 1)]);
+      }, [shot.drive, i, n]);
       const buf = await page.screenshot({ type: 'jpeg', quality: 97 });
       if (!ff.stdin.write(buf)) await once(ff.stdin, 'drain');
     }
@@ -246,10 +259,10 @@ im.save(${JSON.stringify(file)})`]);
     const a = `${OUT}/old-${shot.name}.mp4`, b = `${OUT}/new-${shot.name}.mp4`;
     if (!fs.existsSync(a) || !fs.existsSync(b)) { console.log('missing', shot.name); continue; }
     const out = `${OUT}/cmp-${shot.name}.mp4`;
-    const hold = 1.0, dur = shot.secs - 2 * hold;
+    const hold = 0.8, dur = 1.4;
     /* The wipe: the new frame slides in from the left over dur seconds while
-       both keep playing, a hold on each side, a caption in each half and a
-       bright line riding the wipe edge. */
+       both keep playing (an upscaler-demo wipe: fast, early, then the new
+       build plays out), a caption in each half and a line riding the edge. */
     const pre = shot.flip ? '[0:v]hflip[f0];[1:v]hflip[f1];' : '[0:v]null[f0];[1:v]null[f1];';
     const fc = pre +
       `[f0][2:v]overlay=W-w-${m}:H-h-${my}[a];` +
