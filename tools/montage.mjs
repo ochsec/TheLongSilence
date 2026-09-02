@@ -133,7 +133,7 @@ const SHOTS = [
     `,
   },
   {
-    name: '02-descent', secs: 13, solo: true, hud: true,
+    name: '02-descent', secs: 13, solo: true, hud: true, trimWhite: true,
     /* L: the descent, as the game plays it, on its own. */
     setup: `
       g.director.stop(); g.setLayer('hud', true); g.inspect({ off: true });
@@ -426,6 +426,29 @@ async function record() {
   await browser.close();
 }
 
+/* The descent spends a couple of seconds inside the cloud deck, which on a
+   trailer reads as a dropped signal. A cut from white to white is invisible,
+   so the span where the frame's mean luminance is near white is measured
+   and all but 0.4 s at either end of it is removed. */
+function trimWhite(file, out, thresh = 205, keep = 0.4) {
+  const log = execFileSync('ffmpeg', ['-hide_banner', '-i', file, '-vf',
+    'signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'],
+    { stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 }).toString();
+  const ts = [], ys = [];
+  for (const m of log.matchAll(/pts_time:([\d.]+)[\s\S]*?YAVG=([\d.]+)/g)) { ts.push(+m[1]); ys.push(+m[2]); }
+  // relative to the clip's own peak: letterbox bars pull a white frame down
+  const cut = Math.max(120, Math.max(...ys) * 0.9);
+  let a = -1, z = -1;
+  for (let i = 0; i < ys.length; i++) if (ys[i] > cut) { if (a < 0) a = i; z = i; }
+  if (a < 0 || ts[z] - ts[a] < keep * 2 + 0.2) { console.log('trimWhite: nothing to cut'); return file; }
+  const t1 = ts[a] + keep, t2 = ts[z] - keep;
+  const fc = `[0:v]trim=0:${t1.toFixed(3)},setpts=PTS-STARTPTS[p];[0:v]trim=${t2.toFixed(3)},setpts=PTS-STARTPTS[q];[p][q]concat=n=2:v=1:a=0[v]`;
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', file, '-filter_complex', fc,
+    '-map', '[v]', '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', out]);
+  console.log(`trimWhite: cut ${(t2 - t1).toFixed(1)} s of cloud from ${file.split('/').pop()}`);
+  return out;
+}
+
 function compose() {
   /* Labels as images: this ffmpeg has no drawtext (no freetype), so the
      captions are rendered once with Pillow and overlaid as PNGs. One place
@@ -456,7 +479,9 @@ im.save(${JSON.stringify(file)})`]);
     if (shot.solo) {
       if (!fs.existsSync(b)) { console.log('missing', shot.name); continue; }
       const out = `${OUT}/cmp-${shot.name}.mp4`;
-      execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', b,
+      let src = b;
+      if (shot.trimWhite) src = trimWhite(b, `${OUT}/trim-${shot.name}.mp4`);
+      execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', src,
         '-loop', '1', '-t', String(shot.secs), '-i', lr,
         '-filter_complex', `[0:v][1:v]overlay=${m}:${my}[v]`, '-map', '[v]', ...enc, out]);
       parts.push(out);
