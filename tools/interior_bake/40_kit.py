@@ -232,6 +232,27 @@ def hatch(B, sx, xw, yc, zc, w, hgt, mat, mat_trim, proud=0.016):
 
 
 # ------------------------------------------------------------------ tube bay
+def rbox(B, x0, y0, z0, x1, y1, z1, mat, r=0.008, n=3):
+    """A bar with a rounded-rectangle section, swept along its longest axis.
+
+       Every cove, tray, strake, skirting, channel and bracket in the bay was a
+       B.box with a 3 mm weld bevel, and a rectangle with four hard corners is
+       the one silhouette the eye reads as untouched primitive however well it
+       is lit — which was most of the "blocky interior" verdict. The section
+       here is an rrect with real arcs, so the fitting catches a highlight
+       along a *curve* on every edge, and it costs a handful of faces."""
+    X = sorted((x0, x1)); Y = sorted((y0, y1)); Z = sorted((z0, z1))
+    w, hgt, d = X[1] - X[0], Y[1] - Y[0], Z[1] - Z[0]
+    cx, cy, cz = (X[0] + X[1]) * 0.5, (Y[0] + Y[1]) * 0.5, (Z[0] + Z[1]) * 0.5
+    if d >= w and d >= hgt:
+        path = [(cx, cy, Z[0]), (cx, cy, Z[1])]; up = (0.0, 1.0, 0.0); sec = rrect(w * 0.5, hgt * 0.5, r, n)
+    elif w >= hgt:
+        path = [(X[0], cy, cz), (X[1], cy, cz)]; up = (0.0, 1.0, 0.0); sec = rrect(d * 0.5, hgt * 0.5, r, n)
+    else:
+        path = [(cx, Y[0], cz), (cx, Y[1], cz)]; up = (0.0, 0.0, 1.0); sec = rrect(w * 0.5, d * 0.5, r, n)
+    sweep_profile(B, path, [sec, sec], mat, up=up)
+
+
 def tube_bay(name, hw, h, r, L, deckHW, deckY=0.08, rail=True, seg=7,
              coveX=None, conduit=True):
     """One repeating slice of hull: deck, coving, walls, ceiling, frames and
@@ -298,8 +319,8 @@ def tube_bay(name, hw, h, r, L, deckHW, deckY=0.08, rail=True, seg=7,
                       MI['KIT_DARK'], 8)
     #      a raised nosing across the bay joint, where two plates butt
     for z in (dz0, dz1):
-        B.box(-deckHW+0.02, deckY-0.012, z-0.020, deckHW-0.02, deckY+0.005,
-              z+0.020, MI['KIT_DARK'], skip=('yn',))
+        rbox(B, -deckHW+0.02, deckY-0.012, z-0.020, deckHW-0.02, deckY+0.005,
+             z+0.020, MI['KIT_DARK'], r=0.006)
     for sx in (-1, 1):
         x = sx*deckHW
         # cove: deck edge up to the wall skin, a 45 deg fillet
@@ -309,14 +330,14 @@ def tube_bay(name, hw, h, r, L, deckHW, deckY=0.08, rail=True, seg=7,
         if sx < 0: c.reverse()
         B.quad(c[0], c[1], c[2], c[3], MI['KIT_DARK'])
         # skirting board over the cove
-        B.box(sx*(hw-0.055), deckY+0.070, dz0, xw, deckY+0.135, dz1, MI['KIT_DARK'])
+        rbox(B, sx*(hw-0.055), deckY+0.070, dz0, xw, deckY+0.135, dz1, MI['KIT_DARK'], r=0.012)
     # a recessed service channel down the centreline of the deck
-    B.box(-0.17, deckY-0.001, dz0, 0.17, deckY+0.010, dz1, MI['KIT_DARK'])
+    rbox(B, -0.17, deckY-0.001, dz0, 0.17, deckY+0.010, dz1, MI['KIT_DARK'], r=0.004)
     for k in range(2):
         z = dz0 + L*(0.28 + 0.44*k)
         # sunk 4 mm into the plate: a strip whose underside is exactly coplanar
         # with the deck it sits on is a z-fight, not a joint
-        B.box(-deckHW+0.05, deckY-0.004, z-0.022, deckHW-0.05, deckY+0.008, z+0.022, MI['KIT_DARK'])
+        rbox(B, -deckHW+0.05, deckY-0.004, z-0.022, deckHW-0.05, deckY+0.008, z+0.022, MI['KIT_DARK'], r=0.005)
 
     # ---- rubbing strake at hand height, and the brackets that carry it.
     #      Painted alloy, not oxide orange: a strake runs the whole length of
@@ -334,25 +355,25 @@ def tube_bay(name, hw, h, r, L, deckHW, deckY=0.08, rail=True, seg=7,
     for sx in (-1, 1):
         xw = sx*(hw - 0.010)
         y0 = 0.96 if sx < 0 else 1.09
-        B.box(sx*(hw-0.062), y0, dz0, xw, y0+0.085, dz1, MI['KIT_DARK'])
+        rbox(B, sx*(hw-0.062), y0, dz0, xw, y0+0.085, dz1, MI['KIT_DARK'], r=0.018)
         if sx < 0:
-            B.box(sx*(hw-0.068), y0+0.042, dz0, xw, y0+0.062, dz1, MI['KIT_ACCENT'])
-        B.box(sx*(hw-0.030), y0-0.055, dz0, xw, y0+0.005, dz1, MI['KIT_DARK'])
+            rbox(B, sx*(hw-0.068), y0+0.042, dz0, xw, y0+0.062, dz1, MI['KIT_ACCENT'], r=0.005)
+        rbox(B, sx*(hw-0.030), y0-0.055, dz0, xw, y0+0.005, dz1, MI['KIT_DARK'], r=0.009)
         for k in range(3 if sx < 0 else 2):
             z = dz0 + (L*(0.22 + 0.56*k) if sx < 0 else L*(0.34 + 0.40*k))
             if z > dz1: continue
-            B.box(sx*(hw-0.085), y0-0.060, z-0.030, xw, y0+0.100, z+0.030, MI['KIT_DARK'])
+            rbox(B, sx*(hw-0.085), y0-0.060, z-0.030, xw, y0+0.100, z+0.030, MI['KIT_DARK'], r=0.010)
 
     # ---- ceiling: a light trough between two proud coves
     cx = coveX if coveX is not None else hw*0.62
     for sx in (-1, 1):
         x = sx*cx
-        B.box(x-0.115, h-0.145, dz0, x+0.115, h-0.055, dz1, MI['KIT_DARK'])
-        B.box(x-0.075, h-0.155, dz0, x+0.075, h-0.135, dz1, MI['KIT_DARK'])
+        rbox(B, x-0.115, h-0.145, dz0, x+0.115, h-0.055, dz1, MI['KIT_DARK'], r=0.028, n=4)
+        rbox(B, x-0.075, h-0.155, dz0, x+0.075, h-0.135, dz1, MI['KIT_DARK'], r=0.008)
     # ceiling ribs across the trough
     for k in range(3):
         z = dz0 + L*(0.18 + 0.32*k)
-        B.box(-cx+0.06, h-0.115, z-0.016, cx-0.06, h-0.055, z+0.016, MI['KIT_DARK'])
+        rbox(B, -cx+0.06, h-0.115, z-0.016, cx-0.06, h-0.055, z+0.016, MI['KIT_DARK'], r=0.007)
 
     # ---- services in the upper corners. Port carries a pipe bundle; starboard
     #      carries a cable tray, at a different height, on different brackets.
@@ -363,22 +384,22 @@ def tube_bay(name, hw, h, r, L, deckHW, deckY=0.08, rail=True, seg=7,
             cyl_z(B, -(hw - 0.145 - k*0.058), h - 0.215 - k*0.050, dz0, dz1, rr,
                   MI['KIT_DARK'], 10)
         zc = dz0 + L*0.5
-        B.box(-(hw-0.245), h-0.30, zc-0.026, -(hw-0.085), h-0.155, zc+0.026, MI['KIT_DARK'])
-        B.box(-(hw-0.215), h-0.335, zc-0.020, -(hw-0.130), h-0.300, zc+0.020, MI['KIT_ACCENT'])
+        rbox(B, -(hw-0.245), h-0.30, zc-0.026, -(hw-0.085), h-0.155, zc+0.026, MI['KIT_DARK'], r=0.010)
+        rbox(B, -(hw-0.215), h-0.335, zc-0.020, -(hw-0.130), h-0.300, zc+0.020, MI['KIT_ACCENT'], r=0.007)
         # starboard: an open cable tray on stand-off brackets, with the loom in
         # it. Kept narrow and tucked into the corner: the first cut was 0.27 m
         # of pale horizontal plate hanging under the cove light, which from
         # inside the corridor is a lit shelf across the top of the frame.
         ty = h - 0.285
-        B.box(hw-0.205, ty, dz0, hw-0.030, ty+0.014, dz1, MI['KIT_DARK'])
-        B.box(hw-0.213, ty, dz0, hw-0.197, ty+0.058, dz1, MI['KIT_DARK'])
+        rbox(B, hw-0.205, ty, dz0, hw-0.030, ty+0.014, dz1, MI['KIT_DARK'], r=0.005)
+        rbox(B, hw-0.213, ty, dz0, hw-0.197, ty+0.058, dz1, MI['KIT_DARK'], r=0.006)
         for k in range(3):
             cyl_z(B, hw - 0.085 - k*0.048, ty + 0.032, dz0, dz1, 0.018,
                   MI['KIT_DARK'] if k != 1 else MI['KIT_ACCENT'], 8)
         for k in range(2):
             z = dz0 + L*(0.30 + 0.44*k)
-            B.box(hw-0.050, ty-0.018, z-0.022, hw-0.010, ty+0.076, z+0.022, MI['KIT_DARK'])
-            B.box(hw-0.205, ty+0.052, z-0.014, hw-0.040, ty+0.070, z+0.014, MI['KIT_RUBBER'])
+            rbox(B, hw-0.050, ty-0.018, z-0.022, hw-0.010, ty+0.076, z+0.022, MI['KIT_DARK'], r=0.009)
+            rbox(B, hw-0.205, ty+0.052, z-0.014, hw-0.040, ty+0.070, z+0.014, MI['KIT_RUBBER'], r=0.006)
     # ---- grab rail. Port only: a corridor with a handrail on both walls is a
     #      hospital, and the reflection was costing more than the second rail
     #      was worth. Starboard gets recessed hand-holds instead.
@@ -386,9 +407,9 @@ def tube_bay(name, hw, h, r, L, deckHW, deckY=0.08, rail=True, seg=7,
         cyl_z(B, -(hw-0.105), 1.12, dz0, dz1, 0.028, MI['KIT_RAIL'], 10)
         for k in range(2):
             z = dz0 + L*(0.22 + 0.56*k)
-            B.box(-(hw-0.055), 1.09, z-0.028, -(hw-0.085), 1.15, z+0.028, MI['KIT_DARK'])
+            rbox(B, -(hw-0.055), 1.09, z-0.028, -(hw-0.085), 1.15, z+0.028, MI['KIT_DARK'], r=0.012)
         for k in range(2):
             z = dz0 + L*(0.28 + 0.44*k)
-            B.box(hw-0.062, 1.28, z-0.075, hw-0.012, 1.40, z+0.075, MI['KIT_DARK'])
-            B.box(hw-0.052, 1.305, z-0.058, hw-0.022, 1.375, z+0.058, MI['KIT_RAIL'])
+            rbox(B, hw-0.062, 1.28, z-0.075, hw-0.012, 1.40, z+0.075, MI['KIT_DARK'], r=0.020, n=4)
+            rbox(B, hw-0.052, 1.305, z-0.058, hw-0.022, 1.375, z+0.058, MI['KIT_RAIL'], r=0.014)
     return B.obj(name)

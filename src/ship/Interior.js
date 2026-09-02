@@ -367,9 +367,18 @@ function box(w, h, d, mat, x = 0, y = 0, z = 0, r = 0.012) {
   m.position.set(x, y, z);
   return m;
 }
-/** Flat box, for things too thin to chamfer (light strips, decals). */
+/** The small box. It was a hard-edged BoxGeometry "for things too thin to
+    chamfer", and forty-two of them — every LED, keycap, annunciator, floor
+    marker and lamp core in the ship — were the last 90-degree corners left
+    aboard. A 1.5 mm round-over, capped at a third of the smallest dimension so
+    a 4 mm lamp still has faces, catches a highlight on every one of them and
+    costs a few dozen triangles inside draws that already exist. */
 function sbox(w, h, d, mat, x = 0, y = 0, z = 0) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  const rad = Math.min(0.0015, w * 0.32, h * 0.32, d * 0.32);
+  const key = `s${w.toFixed(4)}|${h.toFixed(4)}|${d.toFixed(4)}|${rad.toFixed(5)}`;
+  let g = _rbCache.get(key);
+  if (!g) { g = rad > 0.0003 ? new RoundedBoxGeometry(w, h, d, 1, rad) : new THREE.BoxGeometry(w, h, d); _rbCache.set(key, g); }
+  const m = new THREE.Mesh(g, mat);
   m.position.set(x, y, z);
   return m;
 }
@@ -940,8 +949,9 @@ export function buildInterior(assets = {}) {
      one it is there for in an aircraft: a line of discrete points reads as a
      route through a space in a way that an even wash never does. */
   const marker = (x, z, hex, inten) => {
-    add(sbox(0.075, 0.010, 0.075, M.dark, x, 0.083, z));
-    add(sbox(0.052, 0.012, 0.052, emissive(hex, inten), x, 0.087, z));
+    // a round puck with a machined rim, not two stacked squares
+    add(cyl(0.040, 0.044, 0.010, 18, M.rail, x, 0.083, z));
+    add(cyl(0.028, 0.028, 0.013, 16, emissive(hex, inten), x, 0.0865, z));
   };
   /* Staggered, not paired. Two markers exactly abreast read as a ladder and
      make the deck a mirror of itself down its own centreline; offset by half a
@@ -1227,7 +1237,7 @@ export function buildInterior(assets = {}) {
     placeKit('cp_canopy', 0, 0, 0);
     placeKit('cp_stow', 0, 0, 0);
     // nose bulkhead, closing the forward end of the tub
-    add(box(2.42, 0.92, 0.09, M.panel, 0, 0.50, -7.58));
+    add(box(2.42, 0.92, 0.09, M.panel, 0, 0.50, -7.58, 0.028));
   } else {
     add(box(2.1, 0.5, 0.1, M.panel, 0, 0.3, -7.55));
     add(box(2.5, 0.34, 0.62, M.dark, 0, 0.80, -6.30));

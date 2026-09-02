@@ -34,20 +34,20 @@ def bulkhead(name, ohw, oh, orr, ihw, ih, ir, seg=7, deckY=0.08):
         for (yy, zz) in ((ih-0.10, 0.0),):
             pass
         gx = sx*(ihw + 0.16)
-        B.box(gx - sx*0.045, ih-0.30, -0.19, gx, ih-0.02, 0.19, MI['KIT_DARK'])
-        B.box(sx*(ihw+0.05), ih-0.05, -0.19, gx, ih+0.10, 0.19, MI['KIT_DARK'])
+        rbox(B, gx - sx*0.045, ih-0.30, -0.19, gx, ih-0.02, 0.19, MI['KIT_DARK'], r=0.012)
+        rbox(B, sx*(ihw+0.05), ih-0.05, -0.19, gx, ih+0.10, 0.19, MI['KIT_DARK'], r=0.012)
     # sill: you step over this
-    B.box(-ihw-0.02, deckY, -0.185, ihw+0.02, deckY+0.055, 0.185, MI['KIT_DARK'])
-    B.box(-ihw-0.02, deckY+0.048, -0.14, ihw+0.02, deckY+0.062, 0.14, MI['KIT_ACCENT'])
+    rbox(B, -ihw-0.02, deckY, -0.185, ihw+0.02, deckY+0.055, 0.185, MI['KIT_DARK'], r=0.012)
+    rbox(B, -ihw-0.02, deckY+0.048, -0.14, ihw+0.02, deckY+0.062, 0.14, MI['KIT_ACCENT'], r=0.012)
     # hinge stack on one side, latch on the other
     for k in range(3):
         y = 0.42 + k*0.62
-        B.box(-ihw-0.14, y-0.075, -0.20, -ihw-0.03, y+0.075, -0.10, MI['KIT_DARK'])
+        rbox(B, -ihw-0.14, y-0.075, -0.20, -ihw-0.03, y+0.075, -0.10, MI['KIT_DARK'], r=0.012)
         cyl_z(B, -ihw-0.115, y, -0.215, -0.085, 0.036, MI['KIT_RAIL'], 10)
-    B.box(ihw+0.03, 1.02, -0.20, ihw+0.12, 1.30, -0.12, MI['KIT_DARK'])
-    B.box(ihw+0.05, 1.10, -0.235, ihw+0.10, 1.22, -0.19, MI['KIT_RAIL'])
+    rbox(B, ihw+0.03, 1.02, -0.20, ihw+0.12, 1.30, -0.12, MI['KIT_DARK'], r=0.012)
+    rbox(B, ihw+0.05, 1.10, -0.235, ihw+0.10, 1.22, -0.19, MI['KIT_RAIL'], r=0.012)
     # overhead placard
-    B.box(-0.34, ih+0.02, -0.215, 0.34, ih+0.14, -0.19, MI['KIT_DARK'])
+    rbox(B, -0.34, ih+0.02, -0.215, 0.34, ih+0.14, -0.19, MI['KIT_DARK'], r=0.012)
     return B.obj(name)
 
 # ------------------------------------------------------------------- props

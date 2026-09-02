@@ -85,7 +85,7 @@ def build_assembly():
     for k, w in [(k, 0.0025) for k in ('cp_tub', 'cp_coaming', 'cp_pedestal',
                                        'cp_seat', 'cp_controls', 'cp_overhead',
                                        'cp_canopy', 'cp_stow')] + [
-            ('corr_bay', 0.0030), ('hab_bay', 0.0030), ('bulkhead', 0.0030),
+            ('corr_bay', 0.0050), ('hab_bay', 0.0050), ('bulkhead', 0.0060),
             ('locker', 0.0022), ('locker_b', 0.0022),
             ('locker_c', 0.0022), ('locker_d', 0.0022),
             # Finer on the loose stowage: a book board is 6 mm and a net cord
