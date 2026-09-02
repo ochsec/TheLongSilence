@@ -616,7 +616,13 @@ void main(){
   // into a faint grey smudge. Specular is masked by the terminator and the
   // limb but not by N.L twice over.
   vec3 F = F_Schlick(f0, VoH);
-  float spec = min(D_GGX(NoH, a) * V_Smith(NoV, max(NoL,0.0), a), 300.0);
+  /* 4000, not 300. A cap the lobe actually reaches is a plateau: at the
+     near-orbit roughness (0.098, a = 0.0096) the GGX peak is about 3,500,
+     so a cap of 300 was hit over a cone tens of degrees wide and the glint
+     drew as a flat grey disc a third of the planet across with a hard rim —
+     measured at phase 50 from 1.35 radii, where it was the whole picture.
+     At 4000 only the centre of the glint clips, which is what a sea does. */
+  float spec = min(D_GGX(NoH, a) * V_Smith(NoV, max(NoL,0.0), a), 4000.0);
   vec3 specular = sun * spec * F * max(NoL, 0.0) * shadowMask * limb;
 
   // Ambient in space comes almost entirely from the star, so the night side
@@ -898,41 +904,65 @@ void main(){
   vec3  topDir = normalize(vObj);
 
   for(int i=0;i<SLABS;i++){
-    if(float(i) >= slabsF) break;
-    // once the column is opaque, nothing beneath it can be seen
-    if(acc > 1.85) break;
-    used += 1.0;
+    /* Slabs come in with a fractional weight, not a hard break. An integer
+       count steps at oblique = 1/7 and 2/7, and the slabs are not
+       interchangeable (the top is the thinnest, the base the densest and
+       shaded by both), so the mean over the slabs taken jumped at each step
+       and drew as a hard-edged grey disc centred under the camera, a third
+       of the planet across from near orbit. Measured at phase 50 from 1.35
+       radii, where it was most of the picture and had passed for glint. */
+    float w = clamp(slabsF - float(i), 0.0, 1.0);
     float f = float(i)/float(SLABS-1);
-    float r = uShellR - uThick*f;
-    vec2 hit = raySphere(uCamObj, rd, r);
-    // outside the shell we want the near hit; inside it, the far one
-    float t = (hit.x > 0.0) ? hit.x : hit.y;
-    if(t <= 0.0) continue;
-    vec3 sp = normalize(uCamObj + rd*t);
-
-    vec4 wf = weatherFrame(sp, uRot + f*0.06, uTime, uSeed);
-    // lower slabs are the dense base, upper slabs the thinner tops
-    float d = cloudDens(wf.xyz, wf.w, uScale*(1.0 + f*0.55), uCover*(1.0 - f*0.22), 1.0);
-    d *= mix(1.0, 0.62, f);
-
-    if(i == 0){ topDens = d; topDir = sp; }
-
-    // Shadow the slab by whatever sits above it, toward the star. One tap per
-    // slab, no fine detail — the shape of the shadow is what reads, not its
-    // texture.
-    float above = 0.0;
-    if(d > 0.004){
-      vec3 lp = normalize(sp + lObj*(0.020 + f*0.030));
-      vec4 lw = weatherFrame(lp, uRot, uTime, uSeed);
-      above = cloudDens(lw.xyz, lw.w, uScale, uCover, 0.0);
+    float shade = exp(-acc*1.5);
+    // once the column is opaque, nothing beneath it can be seen
+    if(w > 0.0 && acc <= 1.85){
+      used += w;
+      float r = uShellR - uThick*f;
+      vec2 hit = raySphere(uCamObj, rd, r);
+      // outside the shell we want the near hit; inside it, the far one
+      float t = (hit.x > 0.0) ? hit.x : hit.y;
+      if(t > 0.0){
+        vec3 sp = normalize(uCamObj + rd*t);
+        vec4 wf = weatherFrame(sp, uRot + f*0.06, uTime, uSeed);
+        // lower slabs are the dense base, upper slabs the thinner tops
+        float d = cloudDens(wf.xyz, wf.w, uScale*(1.0 + f*0.55), uCover*(1.0 - f*0.22), 1.0);
+        d *= mix(1.0, 0.62, f);
+        if(i == 0){ topDens = d; topDir = sp; }
+        // Shadow the slab by whatever sits above it, toward the star. One tap
+        // per slab, no fine detail — the shape of the shadow is what reads.
+        /* The self-shadow tap is a second weatherFrame per slab, which is
+           about half the deck's cost, and under a high sun the shadow it
+           finds is a few kilometres long on a cloud a few hundred wide.
+           Measured from the flight deck with a world filling the glass at
+           5.7 Mpx: the deck was 6.3 ms of the frame and this tap most of
+           it. Fade it out above about 50 degrees of solar elevation. */
+        float above = 0.0;
+        float shK = smoothstep(0.82, 0.55, geoNoLEarly);
+        if(d > 0.004 && shK > 0.0){
+          vec3 lp = normalize(sp + lObj*(0.020 + f*0.030));
+          vec4 lw = weatherFrame(lp, uRot, uTime, uSeed);
+          above = cloudDens(lw.xyz, lw.w, uScale, uCover, 0.0) * shK;
+        }
+        shade = exp(-above*2.3 - acc*1.5);
+        lightAcc += d*shade*w;
+        acc += d*w;
+      }
     }
-    float shade = exp(-above*2.3 - acc*1.5);
-    lightAcc += d*shade;
-    acc += d;
+    /* A slab not taken is not a slab that is empty. The vertical view skips
+       the lower slabs because they carry no parallax, and a mean over the
+       slabs taken then compared a one-slab column (the dense top, at full
+       cover) against a three-slab one (top, thinner middle, thinnest base) —
+       so looking straight down always read a third denser than looking
+       obliquely, which is backwards, and the sub-camera point wore a bright
+       cap. Stand the missing slabs in with the top slab scaled by their own
+       density factor, so the column reads the same at every obliquity. */
+    if(w < 1.0){
+      float est = topDens*mix(1.0, 0.62, f)*(1.0 - w);
+      acc += est; lightAcc += est*shade; used += 1.0 - w;
+    }
   }
-  // Mean over the slabs *actually taken*, then one gain for the deck's optical
-  // thickness — summing them made every world permanently overcast, and
-  // dividing by the nominal count would darken every vertical view.
+  // Mean over the nominal column, then one gain for the deck's optical
+  // thickness — summing them made every world permanently overcast.
   float invUsed = 1.0/max(used, 1.0);
   acc = clamp(acc*invUsed*1.55, 0.0, 1.0);
   lightAcc *= invUsed*1.55;

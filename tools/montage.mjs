@@ -33,47 +33,76 @@ fs.mkdirSync(OUT, { recursive: true });
    the wipe to cross the frame. Impressive first: the flight deck with a world
    in the glass, then the habitat walk, then standing on the planet, then the
    ship, then the deep field. */
+
+/* Aim the hull at the current pose target with the star to screen left and
+   the planet pitched up into the glass. Runs in the page; shared by the
+   deck and habitat shots. Both builds expose the same ship/star/target. */
+const DECK_AIM = `(g) => {
+  const V = g.ship.absPos.constructor, M4 = g.camera.matrixWorld.constructor;
+  const ts = new V().copy(g.star.absPos).sub(g.ship.absPos).normalize();
+  const tp = new V().copy(g.target.absPos).sub(g.ship.absPos).normalize();
+  let f = tp.clone();
+  const r = new V().copy(ts).addScaledVector(f, -ts.dot(f)).normalize().negate();
+  let up = new V().crossVectors(r, f).normalize();
+  f = new V().copy(f).addScaledVector(up, -0.30).normalize();
+  up = new V().crossVectors(r, f).normalize();
+  g.ship.quat.setFromRotationMatrix(new M4().lookAt(new V(0, 0, 0), f, up));
+}`;
+
 const SHOTS = [
   {
     name: '01-deck', secs: 9,
+    /* The flight deck with a world filling the glass. The hull is aimed at
+       the planet and pitched down so the planet rides in the upper two thirds
+       of the windscreen and the consoles hold the bottom; rolled so the star,
+       130 degrees off to one side at this phase, lights it from screen left.
+       The walk comes forward off the deck's aft end so the planet is revealed
+       past the seat and grows as the glass fills the frame. */
     setup: `
       g.director.stop(); g.setLayer('hud', false);
       g.mode = 'walk'; g.player.mode = 'walk';
-      g.pose({ kind: 'terran', dist: 2.3, phase: 62, elev: 8 });
-      g.player.pos.set(0.55, 0, -3.0); g.player.yaw = -0.35; g.player.pitch = 0.04;
+      g.pose({ kind: 'terran', dist: 1.35, phase: 50, elev: 8 });
+      DECK_AIM(g);
+      g.player.pos.set(0.45, 0, -2.0); g.player.yaw = -0.08; g.player.pitch = 0.02;
     `,
     frame: `
       const t = EASE(p);
-      g.player.pos.set(LERP(0.55, -0.35, t), 0, LERP(-3.0, -4.9, t));
-      g.player.yaw = LERP(-0.35, 0.22, t);
-      g.player.pitch = LERP(0.04, -0.02, t);
+      g.player.pos.set(LERP(0.45, -0.2, t), 0, LERP(-2.0, -5.0, t));
+      g.player.yaw = LERP(-0.08, 0.05, t);
+      g.player.pitch = LERP(0.02, 0.10, t);
     `,
   },
   {
     name: '02-habitat', secs: 9,
+    /* The habitat, walked forward toward the flight deck so the corridor's
+       fittings pass close and the shot ends on the planet through the hatch. */
     setup: `
       g.director.stop(); g.setLayer('hud', false);
       g.mode = 'walk'; g.player.mode = 'walk';
-      g.pose({ kind: 'terran', dist: 4.0, phase: 40, elev: 8 });
-      g.player.pos.set(-0.2, 0, 0.6); g.player.yaw = Math.PI - 0.3; g.player.pitch = -0.08;
+      g.pose({ kind: 'terran', dist: 1.35, phase: 50, elev: 8 });
+      DECK_AIM(g);
+      g.player.pos.set(0.4, 0, 5.2); g.player.yaw = 0.35; g.player.pitch = -0.06;
     `,
     frame: `
       const t = EASE(p);
-      g.player.pos.set(LERP(-0.2, 0.35, t), 0, LERP(0.6, 4.6, t));
-      g.player.yaw = LERP(Math.PI - 0.3, Math.PI + 0.55, t);
-      g.player.pitch = LERP(-0.08, 0.06, t);
+      g.player.pos.set(LERP(0.4, -0.15, t), 0, LERP(5.2, 0.4, t));
+      g.player.yaw = LERP(0.35, -0.04, t);
+      g.player.pitch = LERP(-0.06, 0.04, t);
     `,
   },
   {
     name: '03-orbit', secs: 8,
+    /* Mostly lit, so the wipe crosses planet on both sides of the line: at
+       phase 74-96 the terminator sat mid-frame and the old half of the wipe
+       was the night side, which the old build draws as nothing at all. */
     setup: `
       g.director.stop(); g.setLayer('hud', false);
       g.mode = 'exterior';
-      g.pose({ kind: 'terran', dist: 2.1, phase: 74, elev: 10, frame: 1.6 });
+      g.pose({ kind: 'terran', dist: 2.1, phase: 52, elev: 10, frame: 1.6 });
     `,
     frame: `
       const t = EASE(p);
-      g.pose({ kind: 'terran', dist: LERP(2.1, 1.75, t), phase: LERP(74, 96, t), elev: LERP(10, 4, t), frame: 1.6 });
+      g.pose({ kind: 'terran', dist: LERP(2.1, 1.75, t), phase: LERP(52, 70, t), elev: LERP(10, 4, t), frame: 1.6 });
     `,
   },
   {
@@ -87,11 +116,11 @@ const SHOTS = [
       const T = g.landed.t;
       Object.defineProperty(g.landed, 't', { get: () => T, set: () => {}, configurable: true });
       g.disembark();
-      g.player.pos.set(150, 0, 170); g.player.yaw = Math.atan2(-150, -170); g.player.pitch = -0.04;
+      g.player.pos.set(88, 0, 104); g.player.yaw = Math.atan2(-88, -104); g.player.pitch = -0.02;
     `,
     frame: `
       const t = EASE(p);
-      g.player.pos.set(LERP(150, 95, t), 0, LERP(170, 118, t));
+      g.player.pos.set(LERP(88, 42, t), 0, LERP(104, 50, t));
       g.player.yaw = Math.atan2(-g.player.pos.x, -g.player.pos.z) + LERP(-0.25, 0.20, t);
       g.player.pitch = LERP(-0.04, 0.02, t);
     `,
@@ -111,16 +140,31 @@ const SHOTS = [
     `,
   },
   {
-    name: '06-deep', secs: 7,
+    name: '06-deep', secs: 8,
+    /* The hull against a crescent world with the star just past its limb.
+       inspect()'s az/el are hull-local when there is no subject, so the
+       camera is derived from where the star and planet actually are: behind
+       the ship on the line between them, swung across the shot so the star
+       slides past the silhouette. Phase 140 keeps a sliver of lit surface. */
     setup: `
       g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
       g.mode = 'exterior';
-      g.pose({ bodyRef: g.bodies[0], dist: 60, phase: 150, elev: 20 });
-      g.inspect({ dist: 2.2, az: 140, el: 10, fov: 42 });
+      g.pose({ kind: 'terran', dist: 3.0, phase: 140, elev: 0 });
+      g.inspect({ dist: 1.5, az: 0, el: 6, fov: 40 });
     `,
     frame: `
       const t = EASE(p);
-      g.inspect({ dist: LERP(2.2, 1.6, t), az: LERP(140, 175, t), el: LERP(10, 4, t), fov: 42 });
+      const V = g.ship.absPos.constructor, Q = g.ship.quat.constructor;
+      const inv = new Q().copy(g.ship.quat).invert();
+      const ts = new V().copy(g.star.absPos).sub(g.ship.absPos).normalize().applyQuaternion(inv);
+      const tp = new V().copy(g.target.absPos).sub(g.ship.absPos).normalize().applyQuaternion(inv);
+      const n = new V().copy(ts).multiplyScalar(0.5).add(tp).normalize().negate();
+      const a = new V().crossVectors(n, new V(0, 1, 0)).normalize();
+      const up = new V().crossVectors(a, n).normalize();
+      const d = n.clone().applyQuaternion(new Q().setFromAxisAngle(up, LERP(-0.12, 0.16, t)))
+        .applyQuaternion(new Q().setFromAxisAngle(a, LERP(0.10, 0.16, t)));
+      g.inspect({ dist: LERP(1.6, 1.3, t), az: Math.atan2(d.x, d.z) * 180 / Math.PI,
+        el: Math.asin(Math.max(-1, Math.min(1, d.y))) * 180 / Math.PI, fov: 40 });
     `,
   },
 ];
@@ -134,20 +178,24 @@ async function record() {
   const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   page.on('pageerror', (e) => console.log('[pageerror]', e.message));
   await page.goto(`${URL}/?record=${FPS}`, { waitUntil: 'domcontentloaded' });
+  // (fn, arg, options): the options are the third argument, or the default
+  // 30 s applies and a cold dev server does not boot in time
   await page.waitForFunction(() => {
     const b = document.getElementById('bootStart'); return b && !b.hidden;
-  }, { timeout: 180000 });
+  }, null, { timeout: 240000 });
   await page.evaluate(() => document.getElementById('bootStart').click());
   await page.waitForTimeout(800);
   await page.evaluate(() => {
     const hud = document.getElementById('hud'); if (hud) hud.style.display = 'none';
+    // the director's title card lives outside #hud and pose() at a new system plays an arrival
+    const st = document.createElement('style'); st.textContent = '#cine{display:none!important}'; document.head.appendChild(st);
     for (let i = 0; i < 240; i++) window.__step();
   });
   for (const shot of SHOTS) {
     if (ONLY && !shot.name.includes(ONLY)) continue;
     const seg = `${OUT}/${TAG}-${shot.name}.mp4`;
     await page.evaluate(
-      new Function('g', `return (async () => {${shot.setup}})()`),
+      new Function('g', `const DECK_AIM = ${DECK_AIM}; return (async () => {${shot.setup}})()`),
       await page.evaluateHandle(() => window.__game));
     // let the set-up settle: exposure, placement, any staged transition
     await page.evaluate(() => { for (let i = 0; i < 90; i++) window.__step(); });
@@ -177,26 +225,40 @@ async function record() {
 }
 
 function compose() {
-  const font = '/System/Library/Fonts/Menlo.ttc';
-  const label = (text, x) =>
-    `drawtext=fontfile='${font}':text='${text}':fontcolor=white@0.85:fontsize=${Math.round(H * 0.026)}` +
-    `:x=${x}:y=h-${Math.round(H * 0.08)}:box=1:boxcolor=black@0.45:boxborderw=${Math.round(H * 0.012)}`;
+  /* Labels as images: this ffmpeg has no drawtext (no freetype), so the two
+     captions are rendered once with Pillow and overlaid as PNGs. */
+  const mk = (text, file) => execFileSync('python3', ['-c', `
+from PIL import Image, ImageDraw, ImageFont
+f = ImageFont.truetype('/System/Library/Fonts/Menlo.ttc', ${Math.round(H * 0.028)})
+t = ${JSON.stringify(text)}
+pad = ${Math.round(H * 0.014)}
+w, h = f.getbbox(t)[2] + pad * 2, f.getbbox(t)[3] + pad * 2
+im = Image.new('RGBA', (w, h), (0, 0, 0, 120))
+ImageDraw.Draw(im).text((pad, pad // 2), t, font=f, fill=(255, 255, 255, 225))
+im.save(${JSON.stringify(file)})`]);
+  const la = `${OUT}/label-old.png`, lb = `${OUT}/label-new.png`;
+  mk('OPUS 5  ·  BEFORE', la);
+  mk('FABLE 5.1  ·  AFTER', lb);
+  const m = Math.round(W * 0.03), my = Math.round(H * 0.07);
   const parts = [];
   for (const shot of SHOTS) {
+    if (ONLY && !shot.name.includes(ONLY)) continue;
     const a = `${OUT}/old-${shot.name}.mp4`, b = `${OUT}/new-${shot.name}.mp4`;
     if (!fs.existsSync(a) || !fs.existsSync(b)) { console.log('missing', shot.name); continue; }
     const out = `${OUT}/cmp-${shot.name}.mp4`;
     const hold = 1.0, dur = shot.secs - 2 * hold;
-    /* The wipe: the new frame slides in from the left over `dur` seconds while
-       both keep playing, with a hold on each side; the label under each half
-       names the build. A 3 px bright line rides the wipe edge. */
-    const fc =
-      `[0:v]${label('OPUS 5 · BEFORE', `w-tw-${Math.round(W * 0.03)}`)}[a];` +
-      `[1:v]${label('FABLE 5.1 · AFTER', `${Math.round(W * 0.03)}`)}[b];` +
-      `[a][b]xfade=transition=wipeleft:duration=${dur.toFixed(2)}:offset=${hold.toFixed(2)}[x];` +
+    /* The wipe: the new frame slides in from the left over dur seconds while
+       both keep playing, a hold on each side, a caption in each half and a
+       bright line riding the wipe edge. */
+    const pre = shot.flip ? '[0:v]hflip[f0];[1:v]hflip[f1];' : '[0:v]null[f0];[1:v]null[f1];';
+    const fc = pre +
+      `[f0][2:v]overlay=W-w-${m}:H-h-${my}[a];` +
+      `[f1][3:v]overlay=${m}:H-h-${my}[b];` +
+      `[a][b]xfade=transition=wiperight:duration=${dur.toFixed(2)}:offset=${hold.toFixed(2)}[x];` +
       `color=c=white@0.9:s=4x${H}:d=${shot.secs}[ln];` +
       `[x][ln]overlay=x='if(between(t,${hold},${(hold + dur).toFixed(2)}), W*(t-${hold})/${dur.toFixed(2)}, -10)':y=0[v]`;
     execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', a, '-i', b,
+      '-loop', '1', '-t', String(shot.secs), '-i', la, '-loop', '1', '-t', String(shot.secs), '-i', lb,
       '-filter_complex', fc, '-map', '[v]', '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', out]);
     parts.push(out);
     console.log('composed', shot.name);

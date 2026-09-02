@@ -312,10 +312,13 @@ export class Game {
        is fitted to the flight deck; the map is rebuilt only when the hull's
        attitude has actually changed — see Engine.interiorShadowDirty. */
     this.canopyLight.castShadow = true;
-    this.canopyLight.shadow.mapSize.set(1024, 1024);
+    this.canopyLight.shadow.mapSize.set(2048, 2048);
     {
+      // the whole pressure hull, not only the flight deck: a star abeam comes
+      // in through the habitat's portholes, and anything outside this box is
+      // treated as lit, which is exactly wrong for a wall
       const c = this.canopyLight.shadow.camera;
-      c.left = -2.4; c.right = 2.4; c.top = 2.2; c.bottom = -1.6; c.near = 40; c.far = 80;
+      c.left = -7.5; c.right = 7.5; c.top = 2.6; c.bottom = -2.0; c.near = 40; c.far = 80;
       c.updateProjectionMatrix();
     }
     this.canopyLight.shadow.bias = -0.0008;
@@ -743,7 +746,7 @@ export class Game {
       if (b.planet.angularSize > bs) { bs = b.planet.angularSize; best = b.planet; }
     }
     if (best && best !== this.hiResHolder) {
-      const res = this.quality === 'high' ? 1024 : 512;
+      const res = this.quality === 'high' ? 2048 : 512;
       if (best.bakeRes < res) {
         best.bake(this.renderer, res);
         if (this.hiResHolder && this.hiResHolder.bakeRes > 256) this.hiResHolder.bake(this.renderer, 256);
@@ -2299,7 +2302,11 @@ export class Game {
     // ---- canopy light: the star only reaches the cabin through the glass
     const toSunLocal = _v.copy(this.star.absPos).sub(ship.absPos).normalize()
       .applyQuaternion(_q.copy(ship.quat).invert());
-    const throughGlass = Math.max(0, -toSunLocal.z) * 0.85 + Math.max(0, toSunLocal.y) * 0.35;
+    // forward and up are the canopy; abeam is the habitat's portholes. The
+    // kit casts the shadow map, so a side-on star reaches the deck only where
+    // there is glass, and the gate here only has to say how much of it there is.
+    const throughGlass = Math.max(0, -toSunLocal.z) * 0.85 + Math.max(0, toSunLocal.y) * 0.35
+      + Math.abs(toSunLocal.x) * 0.55;
     this.canopyLight.color.copy(sunColor);
     this.canopyLight.intensity += (throughGlass * 2.6 * Math.min(2.2, illum) - this.canopyLight.intensity)
       * Math.min(1, dt * 3);
@@ -3070,7 +3077,16 @@ export class Game {
      * within a second; the gap changes which surfaces are bright relative to
      * each other, which is what it is for, and the frame's own level is set
      * here and by the tone curve, nowhere else. Both were measured. */
-    const wantExp = ship.foldMode ? 1.15 : this.landed ? 1.30 : 1.0;
+    /* And the cabin gets two thirds of a stop *less* when a lit world is in
+       the glass. The meter sees a dark room and a bright window and splits
+       the difference, which puts the planet a stop and a half over and AgX
+       turns its ocean pastel. A cinematographer exposes for the window and
+       lets the practicals carry the room; the strips and MFDs are authored
+       bright enough to do that. Keyed on the planet-shine light, which is
+       the measure of how much lit world the glass is showing. */
+    const inCabin = this.mode !== 'exterior' && this.interiorRig && this.interiorRig.visible;
+    const windowK = inCabin ? Math.min(1, this.shineCabinLight.intensity / 0.35) : 0;
+    const wantExp = ship.foldMode ? 1.15 : this.landed ? 1.30 : 1.0 - 0.38 * windowK;
     u.uExposure.value += (wantExp - u.uExposure.value) * Math.min(1, dt * 2);
     u.uDamage.value += ((ship.hull < 0.5 ? (0.5 - ship.hull) * 1.2 : 0) - u.uDamage.value) * Math.min(1, dt * 3);
     if (this._flash > 0) { this._flash = Math.max(0, this._flash - dt * 1.6); }

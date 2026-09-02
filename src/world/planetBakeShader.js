@@ -215,8 +215,13 @@ float heightOf(vec3 d, out float mask, out float mtnv, out float rivv){
     // noise however much relief you put on it.
     float beltF = fbm(w*0.95 + 21.0, 4);
     float belt = smoothstep(0.30, 0.92, 1.0 - abs(beltF)*2.3);
-    float mtn = pow(max(ridged(w*2.6 + 4.0, 6), 0.0), 1.7);
-    float hills = pow(max(ridged(w*7.2 + 13.0, 4), 0.0), 2.2);
+    /* Ridges on a lightly warped domain, not on the continent's own warp: a
+       ridged fractal evaluated on w inherits w's swirl and every cordillera
+       came out as a whorl — the ice-flow look every terran world had from
+       orbit. A third of the warp keeps the chains from being dead straight. */
+    vec3 wm = mix(p, w, 0.30);
+    float mtn = pow(max(ridged(wm*2.6 + 4.0, 6), 0.0), 1.7);
+    float hills = pow(max(ridged(wm*7.2 + 13.0, 4), 0.0), 2.2);
     // Amplitude up by a quarter: at the old height a cordillera and the plain
     // beside it shaded the same, and a continent with no relief in it is the
     // flat brown paint blob the whole complaint was about.
@@ -630,7 +635,10 @@ vec3 albedoOf(vec3 d, float h, float mask, float mtnv, float rivv){
     float depth = clamp((uSea - h)/max(uSea, 0.01), 0.0, 1.0);
     // shelf → abyss. Real ocean colour is dominated by depth, not by hue.
     vec3 shelf = uCWater*0.95;
-    vec3 abyss = uCWater*0.085;
+    /* 0.20, not 0.085: at 0.085 the deep ocean was within a hair of black and
+       any in-scatter laid over it read as grey. Deep water seen from orbit is
+       a saturated dark blue, and it is the atmosphere's job to lighten it. */
+    vec3 abyss = uCWater*0.20;
     vec3 water = mix(shelf, abyss, pow(depth, 0.40));
     // turbidity plumes where rivers meet the shelf
     float silt = (1.0 - smoothstep(0.0, 0.09, depth)) * smoothstep(0.35, 0.75, moist);

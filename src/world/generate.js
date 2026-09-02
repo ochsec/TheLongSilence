@@ -261,7 +261,7 @@ function makeAtmosphere(kind, rnd, dense) {
      for the lost brightness with the gain in the shader (ARC_GAIN), and the
      arc comes out four times brighter with a fifth of the wash. */
   const presets = {
-    terran: { betaR: [2.00, 4.60, 10.60], betaM: 7.7, hr: 0.28, hm: 0.045, g: 0.78, i: 9.6, h: 0.055 },
+    terran: { betaR: [2.00, 4.60, 10.60], betaM: 7.7, hr: 0.28, hm: 0.045, g: 0.78, i: 9.6, h: 0.058 },
     ocean: { betaR: [1.90, 4.50, 11.20], betaM: 6.2, hr: 0.29, hm: 0.045, g: 0.79, i: 9.9, h: 0.058 },
     toxic: { betaR: [8.50, 6.60, 2.80], betaM: 26, hr: 0.34, hm: 0.100, g: 0.66, i: 6.2, h: 0.070 },
     desert: { betaR: [3.60, 2.70, 1.80], betaM: 29, hr: 0.26, hm: 0.070, g: 0.72, i: 6.4, h: 0.032 },
