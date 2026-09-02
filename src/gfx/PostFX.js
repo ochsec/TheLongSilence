@@ -1479,6 +1479,7 @@ export class PostFX {
     this.aoWorldRadius = 0;
     // metering policy: see LUM_FRAG
     this.groundMeter = false;
+    this.cabinMeter = false;
     /* Which curve the *scene* pass writes its depth on.
      *
      * Engine.render says whether the pass that owns the frame is the world or
@@ -1796,7 +1797,14 @@ export class PostFX {
        brightest thing in frame is the subject, on a planet it is the sky, and
        one metering policy cannot serve both. */
     M.lum.uniforms.tSrc.value = this.hdr.texture;
-    M.lum.uniforms.uClamp.value = this.groundMeter ? 0.42 : 6.0;
+    /* `cabinMeter` is set by Game while the player is inside. A room is the
+       third policy: its practicals are authored at 2-3 units so they clip
+       and bloom, and with the space clamp at 6 those few hundred pixels of
+       strip light set the exposure for the whole cabin, which then sat two
+       stops under and hid every fitting in it. Clamp at 0.9: a lamp counts
+       as a bright surface, not as the subject, and the window (a lit world at
+       1-3) still leans on the metric enough to stay below clipping. */
+    M.lum.uniforms.uClamp.value = this.groundMeter ? 0.42 : this.cabinMeter ? 0.9 : 6.0;
     M.lum.uniforms.uGroundW.value = this.groundMeter ? 1 : 0;
     M.lum.uniforms.uTexel.value.set(1 / this._size.x, 1 / this._size.y);
     this._blit(M.lum, this.lumRT);

@@ -3097,6 +3097,7 @@ export class Game {
        bright enough to do that. Keyed on the planet-shine light, which is
        the measure of how much lit world the glass is showing. */
     const inCabin = this.mode !== 'exterior' && this.interiorRig && this.interiorRig.visible;
+    this.engine.post.cabinMeter = !!inCabin && !this.landed;
     const windowK = inCabin ? Math.min(1, this.shineCabinLight.intensity / 0.35) : 0;
     const wantExp = ship.foldMode ? 1.15 : this.landed ? 1.30 : 1.0 - 0.22 * windowK;
     u.uExposure.value += (wantExp - u.uExposure.value) * Math.min(1, dt * 2);

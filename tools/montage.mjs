@@ -88,14 +88,19 @@ const SHOTS = [
       g.mode = 'walk'; g.player.mode = 'walk';
       g.pose({ kind: 'terran', dist: 1.35, phase: 50, elev: 8 });
       DECK_AIM(g);
-      g.player.pos.set(0.30, 0, 6.35); g.player.yaw = 0.12; g.player.pitch = -0.04;
+      g.player.pos.set(0.05, 0, 6.40); g.player.yaw = 0.0; g.player.pitch = -0.04;
     `,
+    /* Walking follows the look, so the head turns happen standing still:
+       walk, stop and look left along the lockers and back right past the
+       port, then walk on to the deck with the planet ahead. */
     drive: `
-      if (i > 6 && i < 150) K.hold('thrUp');
-      if (i > 15 && i < 60) K.mouse(-4.2, 0.25);      // left, along the lockers
-      if (i >= 75 && i < 135) K.mouse(5.2, -0.35);    // back right, past the port
-      if (i >= 150 && i < 200) K.mouse(-2.9, -0.2);   // and ahead to the deck
-      if (i > 6 && i < 150) K.mouse(Math.sin(i * 0.11) * 0.9, Math.cos(i * 0.08) * 0.35);
+      if (i > 6 && i < 62) K.hold('thrUp');
+      if (i > 6 && i < 62) K.mouse(Math.sin(i * 0.11) * 0.7, Math.cos(i * 0.08) * 0.3);
+      if (i >= 66 && i < 108) K.mouse(-4.6, 0.3);      // left, along the lockers
+      if (i >= 118 && i < 178) K.mouse(6.2, -0.3);     // right, past the port
+      if (i >= 186 && i < 222) K.mouse(-3.0, -0.15);   // and back to the bow
+      if (i >= 200) K.hold('thrUp');
+      if (i >= 200) K.mouse(Math.sin(i * 0.11) * 0.7, 0.0);
     `,
   },
   {
