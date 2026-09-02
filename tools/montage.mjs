@@ -116,7 +116,7 @@ const HAB_OPEN = `
       g.player.pos.set(0.35, 0, 6.30); g.player.yaw = 0.0; g.player.pitch = -0.04;`;
 const SHOTS = [
   {
-    name: '01-seat', secs: 5, hold: 1.9, wipe: 1.0,
+    name: '01-seat', secs: 6, hold: 3.0, wipe: 1.0,
     /* Standing at the seat: E, the cockpit takes the player; the wipe waits
        until both builds are seated, because the sit itself swings the camera
        round the chair and the two swings do not match. */
@@ -129,11 +129,11 @@ const SHOTS = [
     `,
     drive: `
       if (K.at(3)) K.tap('KeyE');
-      K.stick(0.6 * K.env(80, 150, 20), 0.3 * K.env(90, 150, 20), i > 70 ? 1 : 0);
+      K.stick(0.7 * K.env(130, 175, 16), 0.3 * K.env(135, 175, 16), i > 125 ? 1 : 0);
     `,
   },
   {
-    name: '02-descent', secs: 13, solo: true, hud: true, trimWhite: true,
+    name: '02-descent', secs: 13, solo: true, hud: true, trimWhite: true, trimStart: 4.6,
     /* L: the descent, as the game plays it, on its own. */
     setup: `
       g.director.stop(); g.setLayer('hud', true); g.inspect({ off: true });
@@ -145,20 +145,25 @@ const SHOTS = [
     `,
   },
   {
-    name: '03-vista', secs: 8,
+    name: '03-vista', secs: 10,
     setup: `
       g.director.stop(); g.setLayer('hud', false);${VISTA_UP}
-      g.player.pos.set(71.9, 0, -151.4); g.player.yaw = -0.443; g.player.pitch = 0.02;
+      // chosen by reading the placed rocks back from the placement textures
+      // and scoring 16 m lines toward the monolith: 3.3 m clear of anything
+      // over 1.2 m across (probe in the session log; the ridge's old line
+      // ran through two boulders)
+      g.player.pos.set(93.9, 0, -179.4); g.player.yaw = 0.035; g.player.pitch = 0.02;
     `,
     drive: `
-      if (i > 4) K.walk();
-      let Y = -0.443 + Math.sin(i * 0.025) * 0.10, P = 0.03;
-      if (i > 110 && i < 170) { Y += 0.30; P = 0.20; }
-      K.lookTo(Y, P, 0.08);
+      // still through the wipe; then walk
+      if (i > 68) K.walk();
+      let Y = 0.035 + (i > 68 ? Math.sin(i * 0.025) * 0.08 : 0), P = 0.03;
+      if (i > 170 && i < 230) { Y += 0.30; P = 0.20; }
+      if (i > 68) K.lookTo(Y, P, 0.08);
     `,
   },
   {
-    name: '04-landed', secs: 8,
+    name: '04-landed', secs: 10,
     setup: `
       g.director.stop(); g.setLayer('hud', false);
       g.mode = 'exterior';
@@ -171,13 +176,13 @@ const SHOTS = [
       g.player.pos.set(2.0, 0, 78); g.player.yaw = 0.0; g.player.pitch = 0.04;
     `,
     drive: `
-      if (i > 5 && i < 215) K.walk();
-      const up = 0.04 + 0.20 * K.env(140, 400, 40);
-      K.lookTo(0.0 + Math.sin(i * 0.03) * 0.10, up, 0.08);
+      if (i > 68 && i < 275) K.walk();
+      const up = 0.04 + 0.20 * K.env(200, 460, 40);
+      if (i > 68) K.lookTo(0.0 + Math.sin(i * 0.03) * 0.10, up, 0.08);
     `,
   },
   {
-    name: '05-flight', secs: 10,
+    name: '05-flight', secs: 11,
     setup: `
       g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
       g.mode = 'exterior';
@@ -189,47 +194,25 @@ const SHOTS = [
       g.ship.quat.setFromRotationMatrix(new M4().lookAt(new V(0, 0, 0), f, new V(0, 1, 0)));
     `,
     drive: `
-      if (i > 5 && i < 275) K.hold('thrUp');
-      if (i > 40 && i < 150) K.hold('rollR');
-      K.stick(-3.2 * K.env(30, 190, 24), -0.9 * K.env(110, 210, 20));
-      K.stick(-1.0 * K.env(220, 300, 20), 1.6 * K.env(215, 295, 20));
+      if (i > 68 && i < 300) K.hold('thrUp');
+      // no roll: the chase camera follows the hull's roll and the world
+      // would wheel round the frame. Yaw and pitch carry the turn.
+      if (i > 68) K.stick(-3.2 * K.env(90, 250, 24), -0.9 * K.env(170, 270, 20));
+      if (i > 68) K.stick(-1.0 * K.env(280, 330, 20), 1.6 * K.env(275, 330, 20));
     `,
   },
   {
-    name: '06-flyby', secs: 8,
-    /* A camera riding just off the sunlit flank while the ship is flown. The
-       camera is hull-fixed, so the ship must not roll here — with a roll the
-       whole sky wheeled round the frame. A gentle weave in yaw and pitch
-       fires the RCS and pans the world slowly behind the hull. */
-    setup: `
-      g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
-      g.mode = 'exterior';
-      g.pose({ kind: 'terran', dist: 2.6, phase: 118, elev: 6 });
-      const V = g.ship.absPos.constructor, Q = g.ship.quat.constructor;
-      const ts = new V().copy(g.star.absPos).sub(g.ship.absPos).normalize()
-        .applyQuaternion(new Q().copy(g.ship.quat).invert());
-      const d = new V().copy(ts).multiplyScalar(0.6).add(new V(0.5, 0.3, -0.6)).normalize();
-      g.inspect({ dist: 1.35, az: Math.atan2(d.x, d.z) * 180 / Math.PI,
-        el: Math.asin(Math.max(-1, Math.min(1, d.y))) * 180 / Math.PI, fov: 40 });
-      g.ship.throttle = 0.25;
-    `,
-    drive: `
-      K.hold('thrUp');
-      K.stick(1.6 * K.env(20, 110, 20) - 1.4 * K.env(130, 220, 20), 0.5 * K.env(60, 160, 20));
-    `,
-  },
-  {
-    name: '07-habitat', secs: 9,
+    name: '06-habitat', secs: 11,
     /* From the open floor by the porthole: a couple of steps in, then look
        along the lockers, across to the port, up at the ducts, and ahead. */
     setup: `${HAB_OPEN}
     `,
     drive: `
-      if (i > 6 && i < 42) { K.walk(); K.lookTo(0.0, -0.04); }
-      if (i >= 48 && i < 104) K.lookTo(0.95, -0.06, 0.10);       // along the lockers
-      if (i >= 112 && i < 172) K.lookTo(-1.05, -0.02, 0.10);     // across to the port
-      if (i >= 180 && i < 230) K.lookTo(-0.25, 0.32, 0.10);      // up at the ducts
-      if (i >= 232) K.lookTo(0.12, -0.02, 0.09);                 // and ahead
+      if (i > 68 && i < 104) { K.walk(); K.lookTo(0.0, -0.04); }
+      if (i >= 110 && i < 166) K.lookTo(0.95, -0.06, 0.10);      // along the lockers
+      if (i >= 174 && i < 234) K.lookTo(-1.05, -0.02, 0.10);     // across to the port
+      if (i >= 242 && i < 292) K.lookTo(-0.25, 0.32, 0.10);      // up at the ducts
+      if (i >= 294) K.lookTo(0.12, -0.02, 0.09);                 // and ahead
     `,
   },
 ];
@@ -276,11 +259,11 @@ const REEL = [
     name: 'r3-walk', secs: 10,
     setup: `
       g.director.stop(); g.setLayer('hud', false);${VISTA_UP}
-      g.player.pos.set(71.9, 0, -151.4); g.player.yaw = -0.443; g.player.pitch = 0.0;
+      g.player.pos.set(93.9, 0, -179.4); g.player.yaw = 0.035; g.player.pitch = 0.0;
     `,
     drive: `
       if (i > 4 && i < 290) K.walk();
-      let Y = -0.443 + Math.sin(i * 0.025) * 0.10, P = 0.02;
+      let Y = 0.035 + Math.sin(i * 0.025) * 0.10, P = 0.02;
       if (i > 110 && i < 170) { Y += 0.30; P = 0.22; }
       if (i > 220) { P = 0.10; }
       K.lookTo(Y, P, 0.08);
@@ -430,7 +413,7 @@ async function record() {
    trailer reads as a dropped signal. A cut from white to white is invisible,
    so the span where the frame's mean luminance is near white is measured
    and all but 0.4 s at either end of it is removed. */
-function trimWhite(file, out, thresh = 205, keep = 0.4) {
+function trimWhite(file, out, start = 0, keep = 0.4) {
   const log = execFileSync('ffmpeg', ['-hide_banner', '-i', file, '-vf',
     'signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'],
     { stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 }).toString();
@@ -442,7 +425,9 @@ function trimWhite(file, out, thresh = 205, keep = 0.4) {
   for (let i = 0; i < ys.length; i++) if (ys[i] > cut) { if (a < 0) a = i; z = i; }
   if (a < 0 || ts[z] - ts[a] < keep * 2 + 0.2) { console.log('trimWhite: nothing to cut'); return file; }
   const t1 = ts[a] + keep, t2 = ts[z] - keep;
-  const fc = `[0:v]trim=0:${t1.toFixed(3)},setpts=PTS-STARTPTS[p];[0:v]trim=${t2.toFixed(3)},setpts=PTS-STARTPTS[q];[p][q]concat=n=2:v=1:a=0[v]`;
+  // and the clip may open late: the burn through space before the entry is
+  // not the landing
+  const fc = `[0:v]trim=${start.toFixed(3)}:${t1.toFixed(3)},setpts=PTS-STARTPTS[p];[0:v]trim=${t2.toFixed(3)},setpts=PTS-STARTPTS[q];[p][q]concat=n=2:v=1:a=0[v]`;
   execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', file, '-filter_complex', fc,
     '-map', '[v]', '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', out]);
   console.log(`trimWhite: cut ${(t2 - t1).toFixed(1)} s of cloud from ${file.split('/').pop()}`);
@@ -480,7 +465,7 @@ im.save(${JSON.stringify(file)})`]);
       if (!fs.existsSync(b)) { console.log('missing', shot.name); continue; }
       const out = `${OUT}/cmp-${shot.name}.mp4`;
       let src = b;
-      if (shot.trimWhite) src = trimWhite(b, `${OUT}/trim-${shot.name}.mp4`);
+      if (shot.trimWhite) src = trimWhite(b, `${OUT}/trim-${shot.name}.mp4`, shot.trimStart || 0);
       execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', src,
         '-loop', '1', '-t', String(shot.secs), '-i', lr,
         '-filter_complex', `[0:v][1:v]overlay=${m}:${my}:shortest=1[v]`, '-map', '[v]', ...enc, out]);
@@ -492,14 +477,16 @@ im.save(${JSON.stringify(file)})`]);
     const out = `${OUT}/cmp-${shot.name}.mp4`;
     const hold = shot.hold ?? 0.8, wipe = shot.wipe ?? 1.4;
     /* The wipe: the new frame slides in from the left over wipe seconds while
-       both keep playing (fast, early, then the new build plays out), a
-       caption in each top corner and a line riding the edge. */
+       both keep playing. Every comparison's drive gives no input until the
+       line has crossed, so what plays under the wipe is the same idle state
+       on both sides (wind, plumes, lights) and nothing else. A caption in
+       each top corner and a line riding the edge. */
     const fc =
-      `[0:v][2:v]overlay=W-w-${m}:${my}[a];` +
-      `[1:v][3:v]overlay=${m}:${my}[b];` +
+      `[0:v][2:v]overlay=W-w-${m}:${my}:shortest=1[a];` +
+      `[1:v][3:v]overlay=${m}:${my}:shortest=1[b];` +
       `[a][b]xfade=transition=wiperight:duration=${wipe.toFixed(2)}:offset=${hold.toFixed(2)}[x];` +
       `color=c=white@0.9:s=4x${H}:d=${shot.secs}[ln];` +
-      `[x][ln]overlay=x='if(between(t,${hold},${(hold + wipe).toFixed(2)}), W*(t-${hold})/${wipe.toFixed(2)}, -10)':y=0[v]`;
+      `[x][ln]overlay=x='if(between(t,${hold},${(hold + wipe).toFixed(2)}), W*(t-${hold})/${wipe.toFixed(2)}, -10)':y=0:shortest=1[v]`;
     execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', a, '-i', b,
       '-loop', '1', '-t', String(shot.secs), '-i', la, '-loop', '1', '-t', String(shot.secs), '-i', lb,
       '-filter_complex', fc, '-map', '[v]', ...enc, out]);
