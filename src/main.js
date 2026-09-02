@@ -1,13 +1,32 @@
 import './ui/style.css';
 import { Game } from './game/Game.js';
 import { INTRO_LINES } from './game/lore.js';
+import { loadHullKit } from './ship/hullKit.js';
 
 const bootEl = document.getElementById('boot');
 const fill = document.getElementById('bootFill');
 const status = document.getElementById('bootStatus');
 const startBtn = document.getElementById('bootStart');
 
+/* The boot sequence: a line per stage, typed in as the loader reaches it, so
+   the wait reads as a machine coming up rather than as a bar filling. */
+const seqEl = document.getElementById('bootSeq');
+const pctEl = document.getElementById('bootPct');
+const SEQ = ['POWER BUS', 'CORE MEMORY', 'STELLAR CATALOGUE', 'HULL SENSORS', 'FOLD DRIVE', 'OPTICS', 'LIFE SUPPORT'];
+let seqShown = 0;
+function seqTo(p) {
+  const want = Math.min(SEQ.length, Math.floor(p * SEQ.length + 0.001));
+  while (seqShown < want) {
+    const li = document.createElement('div');
+    li.className = 'bs';
+    li.innerHTML = `<span>${String(seqShown + 1).padStart(2, '0')}</span><b>${SEQ[seqShown]}</b><em>OK</em>`;
+    seqEl.appendChild(li);
+    seqShown++;
+  }
+}
 function progress(p, text) {
+  seqTo(p);
+  if (pctEl) pctEl.textContent = String(Math.round(p * 100)).padStart(3, '0');
   fill.style.right = `${Math.max(0, (1 - p) * 100)}%`;
   if (text) status.textContent = text;
 }
@@ -57,6 +76,10 @@ function desktopOnly() {
   const probe = document.createElement('canvas').getContext('webgl2');
   if (!probe) { fatal('WebGL2 unavailable on this device'); return; }
 
+  // the carved hull has to be in hand before the ship is built (buildHull is sync)
+  progress(0.02, 'loading hull');
+  await loadHullKit();
+
   let game;
   try {
     game = new Game(canvas, progress);
@@ -67,7 +90,9 @@ function desktopOnly() {
     return;
   }
 
+  seqTo(1);
   status.textContent = 'systems nominal';
+  bootEl.classList.add('ready');
   startBtn.hidden = false;
 
   const begin = async () => {

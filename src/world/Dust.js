@@ -59,10 +59,42 @@ export class Dust {
     const pos = new Float32Array(count * 2 * 3);
     const side = new Float32Array(count * 2);
     const rnd = new Float32Array(count * 2);
+    /* Structured, not uniform. Uniform-density motes in a box read as a
+       particle system; real interplanetary dust clumps and streams. Candidates
+       are rejection-sampled against a periodic value-noise density so the box
+       tiles seamlessly as it wraps, with about a third of the volume nearly
+       empty and dense lanes elsewhere. */
+    const hash = (x, y, z) => {
+      let h = (Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(z | 0, 2147483647 & 1274126177)) >>> 0;
+      h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+      return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+    };
+    const vnoise = (x, y, z, n) => {   // periodic on [0,n)
+      const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+      const fx = x - xi, fy = y - yi, fz = z - zi;
+      const sm = (t) => t * t * (3 - 2 * t);
+      const ux = sm(fx), uy = sm(fy), uz = sm(fz);
+      let acc = 0;
+      for (let dz = 0; dz <= 1; dz++) for (let dy = 0; dy <= 1; dy++) for (let dx = 0; dx <= 1; dx++) {
+        const w = (dx ? ux : 1 - ux) * (dy ? uy : 1 - uy) * (dz ? uz : 1 - uz);
+        acc += w * hash((xi + dx) % n, (yi + dy) % n, (zi + dz) % n);
+      }
+      return acc;
+    };
+    const density = (x, y, z) => {
+      const u = (x / box + 0.5), v = (y / box + 0.5), w = (z / box + 0.5);
+      const a = vnoise(u * 3, v * 3, w * 3, 3);
+      const b = vnoise(u * 7 + 11, v * 7 + 5, w * 7 + 2, 7);
+      const d = a * 0.65 + b * 0.35;
+      return Math.max(0, (d - 0.36) / 0.40);
+    };
     for (let i = 0; i < count; i++) {
-      const x = (Math.random() - 0.5) * box;
-      const y = (Math.random() - 0.5) * box;
-      const z = (Math.random() - 0.5) * box;
+      let x, y, z, tries = 0;
+      do {
+        x = (Math.random() - 0.5) * box;
+        y = (Math.random() - 0.5) * box;
+        z = (Math.random() - 0.5) * box;
+      } while (Math.random() > density(x, y, z) && ++tries < 24);
       const r = Math.random();
       for (let k = 0; k < 2; k++) {
         pos[(i * 2 + k) * 3] = x;

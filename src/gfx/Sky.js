@@ -23,6 +23,30 @@ uniform vec3  uColB;
 uniform vec3  uColC;
 uniform float uDensity;
 uniform vec3  uGalAxis;
+uniform vec3  uGalUp;
+
+/* Unresolved stars: a hashed point field at three cell sizes, gaussian
+   footprints so they survive the cubemap's own filtering, biased toward the
+   plane. This is what real deep frames are made of below the resolved
+   magnitudes — a grain of thousands of faint points — and its absence is why
+   the void read as a black rectangle. */
+float starHaze(vec3 d, float cells, float thresh, float seed){
+  vec3 q = d*cells;
+  vec3 c = floor(q);
+  float acc = 0.0;
+  for(int i = -1; i <= 1; i++) for(int j = -1; j <= 1; j++) for(int k = -1; k <= 1; k++){
+    vec3 cc = c + vec3(float(i), float(j), float(k));
+    vec3 h = fract(sin(vec3(dot(cc, vec3(127.1, 311.7, 74.7)),
+                             dot(cc, vec3(269.5, 183.3, 246.1)),
+                             dot(cc, vec3(113.5, 271.9, 124.6))) + seed)*43758.5453);
+    if(h.z < thresh) continue;
+    vec3 sp = cc + h;                       // a star somewhere in the cell
+    float r = length(q - sp)*(1.6 + 2.4*h.x);
+    float b = (h.z - thresh)/(1.0 - thresh);
+    acc += exp(-r*r*3.0)*(0.25 + 2.2*b*b*b);
+  }
+  return acc;
+}
 
 void main(){
   vec3 d = normalize(vDir);
@@ -30,63 +54,106 @@ void main(){
   vec3 p = d*1.15 + s;
 
   float x = dot(d, uGalAxis);
+  float ax = abs(x);
 
-  // ---- galactic plane: a thin milky lane of unresolved starlight -------
-  float bandCore = exp(-x*x*140.0);
-  float bandWide = exp(-x*x*26.0);
-  float rag = fbm(d*3.2 + uSeed*3.3, 4)*0.5 + 0.5;
-  float band = (bandCore*0.72 + bandWide*0.34) * mix(0.45, 1.0, rag);
+  /* ---- the galactic plane -------------------------------------------------
+     Wide, structured, and *dark in the middle*: what makes the Milky Way read
+     as a galaxy seen edge-on rather than a smear is the dust lane that splits
+     it, and the bulge that fattens it toward the core direction. */
+  float toward = dot(d, uGalUp);                       // +1 toward the core
+  float bulge  = 0.55 + 0.45*smoothstep(-0.6, 1.0, toward);
+  float bandCore = exp(-x*x*90.0/bulge);
+  float bandWide = exp(-x*x*14.0/bulge);
+  float rag = fbm(d*2.6 + uSeed*3.3, 4)*0.5 + 0.5;
+  float band = (bandCore*0.85 + bandWide*0.55)*mix(0.35, 1.0, rag)*(0.6 + 0.8*bulge);
 
-  // ---- emission complexes ---------------------------------------------
-  // Only a few percent of any real sky has visible nebulosity. A very
-  // low-frequency mask raised to a high power gives isolated complexes with
-  // black between them, instead of an all-over marble texture.
-  float region = fbm(p*0.42 + 3.0, 4)*0.5 + 0.5;
-  region = smoothstep(0.54, 0.90, region);
+  /* ---- dark absorption ----------------------------------------------------
+     Two scales: the great rift along the plane, and clumpy molecular dust
+     everywhere the band is. Dust is what the eye reads as structure. */
+  float rift = exp(-pow(x*9.0 + (fbm(d*1.8 + 5.0, 3))*0.9, 2.0)*2.2);
+  float dustF = fbm(warp3(p*2.2 - 9.0, 0.5, 3)*1.3, 5)*0.5 + 0.5;
+  float dust = smoothstep(0.36, 0.86, dustF);
+  float absorb = clamp(rift*0.85*bandWide + dust*0.70*mix(0.15, 1.0, bandWide), 0.0, 0.92);
+
+  /* ---- emission complexes ------------------------------------------------
+     Still isolated — most of any sky is dark — but larger, more of them, and
+     each with an ionised core, a filamentary shell and a cooler outer glow, so
+     the three palette colours read as three physical things: H-alpha,
+     forbidden oxygen, reflection off dust. */
+  float region = fbm(p*0.36 + 3.0, 4)*0.5 + 0.5;
+  region = smoothstep(0.46, 0.86, region);
   region *= region;
-  // complexes hug the galactic plane, like real star-forming regions
-  region *= mix(0.10, 1.0, bandWide);
+  region *= mix(0.16, 1.0, bandWide);
 
-  vec3 q = warp3(p*1.6 + 11.0, 0.55, 3);
-  float fine = fbm(q*1.9, 6)*0.5 + 0.5;
-  float fil  = ridged(q*3.4 + 21.0, 5);
+  vec3 q = warp3(p*1.5 + 11.0, 0.6, 3);
+  float fine = fbm(q*1.8, 6)*0.5 + 0.5;
+  float fil  = ridged(q*3.1 + 21.0, 5);
+  float emis = region*pow(max(fine, 0.0), 2.0);
+  float filaments = region*pow(max(fil, 0.0), 3.4);
+  float glow = region*pow(max(fbm(p*0.9 + 77.0, 4)*0.5 + 0.5, 0.0), 1.6);
 
-  float emis = region * pow(max(fine, 0.0), 2.4);
-  float filaments = region * pow(max(fil, 0.0), 4.0);
-
-  // ---- dark absorption -------------------------------------------------
-  float dust = fbm(warp3(p*1.9 - 9.0, 0.45, 3)*1.4, 5)*0.5 + 0.5;
-  dust = smoothstep(0.40, 0.88, dust);
-
-  // ---- integrated starlight --------------------------------------------
-  // The faint, structured wash that fills the gaps between the bright
-  // complexes. Real deep-sky frames are dark but they are never *empty*: there
-  // is always unresolved starlight and reflection nebulosity carrying texture
-  // at a level just above black. Without it a space shot is a black rectangle
-  // with one object in it, which is exactly how these frames were reading.
+  /* ---- integrated starlight + unresolved stars ---------------------------- */
   float wash = fbm(p*0.62 + 47.0, 5)*0.5 + 0.5;
-  wash = pow(max(wash, 0.0), 2.2);
+  wash = pow(max(wash, 0.0), 2.0);
+  float haze = starHaze(d, 90.0, 0.72, uSeed)*0.35
+             + starHaze(d, 220.0, 0.80, uSeed + 3.0)*0.55
+             + starHaze(d, 520.0, 0.86, uSeed + 7.0)*0.80;
+  haze *= mix(0.30, 1.6, bandWide)*(0.8 + 0.7*bulge);
 
-  // ---- compose ---------------------------------------------------------
+  /* ---- distant galaxies ----------------------------------------------
+     Two or three, well away from the plane where the dust would hide them:
+     an inclined disc with a bright core and a faint outer envelope, tilted by
+     the seed. Small — a galaxy is a smudge with a hard middle, and at more
+     than a couple of degrees it reads as a nebula. */
+  float gal = 0.0;
+  vec3 galCol = vec3(0.0);
+  for(int gi = 0; gi < 3; gi++){
+    float fi = float(gi);
+    vec3 gd = normalize(vec3(sin(uSeed*1.3 + fi*2.1), cos(uSeed*0.7 + fi*1.7), sin(uSeed*2.9 + fi*0.9)));
+    // keep them out of the plane
+    gd = normalize(gd - uGalAxis*dot(gd, uGalAxis)*0.4 + uGalAxis*sign(dot(gd, uGalAxis))*0.55);
+    float cosA = dot(d, gd);
+    if(cosA < 0.995) continue;
+    vec3 t1 = normalize(cross(gd, vec3(0.31, 0.77, 0.55)));
+    vec3 t2 = cross(gd, t1);
+    vec2 uv = vec2(dot(d, t1), dot(d, t2))/0.028;          // ~1.6 degrees radius
+    float ca = cos(fi*1.9 + uSeed), sa = sin(fi*1.9 + uSeed);
+    uv = vec2(uv.x*ca - uv.y*sa, uv.x*sa + uv.y*ca);
+    uv.y *= 2.6 + 1.4*sin(fi*3.3 + uSeed);                 // inclination
+    float rr = length(uv);
+    float disc = exp(-rr*rr*1.4)*0.55 + exp(-rr*3.5)*1.2;
+    // a hint of arm structure in the disc
+    float ang = atan(uv.y, uv.x);
+    disc *= 1.0 + 0.35*sin(ang*2.0 + rr*4.0 + fi)*smoothstep(0.3, 1.2, rr)*(1.0 - smoothstep(1.2, 2.2, rr));
+    gal += disc*(0.8 + 0.5*fract(fi*0.618));
+    galCol += vec3(0.95, 0.90, 0.80)*disc*(1.0 - smoothstep(0.0, 1.8, rr)*0.4)
+            + vec3(0.55, 0.65, 0.95)*disc*smoothstep(0.4, 1.8, rr)*0.5;
+  }
+
+  /* ---- compose -------------------------------------------------------- */
   vec3 col = vec3(0.0);
-  col += uColA * emis * 0.42;
-  col += uColB * filaments * 0.30;
-  col += uColC * pow(emis*filaments, 0.7) * 0.55;
+  col += uColA*emis*0.85;
+  col += uColB*filaments*0.62;
+  col += uColC*pow(emis*filaments, 0.7)*1.00;
+  col += mix(uColB, uColA, 0.4)*glow*0.26;
+  col += galCol*0.045;
 
   // ionised cores: tiny, rare, bright enough for bloom to find them
-  float core = pow(max(fbm(q*4.2 + 41.0, 4)*0.5+0.5, 0.0), 22.0) * region;
-  col += (uColC*0.5 + vec3(0.85,0.72,0.58)) * core * 6.0;
+  float core = pow(max(fbm(q*4.2 + 41.0, 4)*0.5 + 0.5, 0.0), 20.0)*region;
+  col += (uColC*0.5 + vec3(0.85, 0.72, 0.58))*core*7.0;
 
   col *= uDensity;
 
-  // diffuse starlight of the plane itself
-  col += vec3(0.052, 0.058, 0.082) * band;
-  // and the all-sky wash, tinted cold so the void stays teal-black
-  col += vec3(0.0075, 0.0098, 0.0155) * wash * mix(0.55, 1.6, bandWide);
+  // the plane's own light: warm toward the core, cold in the arms
+  vec3 planeCol = mix(vec3(0.060, 0.070, 0.105), vec3(0.120, 0.098, 0.078), smoothstep(-0.2, 1.0, toward));
+  col += planeCol*band*1.15;
+  // the all-sky wash, tinted cold so the void stays teal-black
+  col += vec3(0.0075, 0.0098, 0.0155)*wash*mix(0.55, 1.6, bandWide);
+  // unresolved stars, slightly warm in the bulge
+  col += mix(vec3(0.040, 0.046, 0.060), vec3(0.060, 0.050, 0.040), bulge - 0.55)*haze;
 
-  // dust cuts into everything, including the band — this is what makes the
-  // Milky Way read as a *structure* rather than a smear
-  col *= (1.0 - dust*0.72*mix(0.25, 1.0, bandWide));
+  // dust cuts into everything, including the band and the haze
+  col *= (1.0 - absorb);
 
   // cosmic floor: never pure black, never visible as a colour
   col += vec3(0.0008, 0.0011, 0.0019);
@@ -127,6 +194,10 @@ export function bakeNebulaCube(renderer, size, seed, paletteIndex = 0) {
   const galAxis = new THREE.Vector3(
     Math.sin(seed * 1.7), Math.cos(seed * 2.3) * 0.8, Math.sin(seed * 0.9 + 1.1)
   ).normalize();
+  // the direction of the galactic core within the plane: the band fattens and
+  // warms toward it and thins away from it, which is what stops it being a ring
+  const galUp = new THREE.Vector3(Math.cos(seed * 0.7), Math.sin(seed * 1.3), Math.cos(seed * 2.9))
+    .projectOnPlane(galAxis).normalize();
 
   const mat = new THREE.ShaderMaterial({
     vertexShader: NEBULA_VERT,
@@ -141,6 +212,7 @@ export function bakeNebulaCube(renderer, size, seed, paletteIndex = 0) {
       uColC: { value: new THREE.Vector3(...pal.c) },
       uDensity: { value: 1.35 },
       uGalAxis: { value: galAxis },
+      uGalUp: { value: galUp },
     },
   });
 
@@ -255,6 +327,10 @@ export function makeStarField(count, seed, radius = 4.0e6) {
   const galAxis = new THREE.Vector3(
     Math.sin(seed * 1.7), Math.cos(seed * 2.3) * 0.8, Math.sin(seed * 0.9 + 1.1)
   ).normalize();
+  // the direction of the galactic core within the plane: the band fattens and
+  // warms toward it and thins away from it, which is what stops it being a ring
+  const galUp = new THREE.Vector3(Math.cos(seed * 0.7), Math.sin(seed * 1.3), Math.cos(seed * 2.9))
+    .projectOnPlane(galAxis).normalize();
   const tmp = new THREE.Vector3();
   const c = new THREE.Color();
 

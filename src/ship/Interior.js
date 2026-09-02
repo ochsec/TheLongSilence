@@ -818,10 +818,21 @@ export function buildInterior(assets = {}) {
     // stops the bloom from the core spilling straight through the hull. Where
     // the kit already models a trough the housing is switched off, or the two
     // would be two plates in the same plane.
-    if (housing) add(sbox(0.215, 0.014, len + 0.04, M.dark, x, y - dir * 0.016, z));
-    add(sbox(0.155, 0.026, len - 0.03, emissive(hex, inten * 0.09), x, y + dir * 0.000, z));
-    add(sbox(0.098, 0.026, len - 0.015, emissive(hex, inten * 0.28), x, y + dir * 0.008, z));
-    add(sbox(0.054, 0.026, len, emissive(hex, inten * 0.95), x, y + dir * 0.016, z));
+    /* Chamfered, all of it. A hard-edged box is the one shape that never
+       occurs on a manufactured fitting: every extrusion has a radius on its
+       edges, and at the distances a ceiling lamp is seen from the 4 mm
+       chamfer is what separates a fixture from a slab. The housing also grows
+       a pair of end caps and a lens frame, so it reads as a luminaire rather
+       than as three glowing planks. */
+    if (housing) {
+      add(box(0.225, 0.020, len + 0.05, M.dark, x, y - dir * 0.017, z, 0.006));
+      add(box(0.230, 0.030, 0.035, M.rail, x, y - dir * 0.006, z - len * 0.5 - 0.005, 0.005));
+      add(box(0.230, 0.030, 0.035, M.rail, x, y - dir * 0.006, z + len * 0.5 + 0.005, 0.005));
+      add(box(0.176, 0.010, len + 0.01, M.dark, x, y + dir * 0.004, z, 0.004));
+    }
+    add(box(0.150, 0.024, len - 0.03, emissive(hex, inten * 0.09), x, y + dir * 0.001, z, 0.008));
+    add(box(0.096, 0.024, len - 0.015, emissive(hex, inten * 0.28), x, y + dir * 0.009, z, 0.008));
+    add(box(0.052, 0.024, len, emissive(hex, inten * 0.95), x, y + dir * 0.017, z, 0.008));
   };
   // ceiling coves. The cockpit carries its own housing; the corridor and the
   // habitat drop their lamps into the trough the kit bays already model.
@@ -1520,12 +1531,29 @@ export function buildInterior(assets = {}) {
   const nav = new THREE.Group();
   nav.position.set(0, 0, 2.6);
   add(nav);
-  nav.add(cyl(0.26, 0.40, 0.62, 28, M.dark, 0, 0.31, 0));
+  /* The table's body is a carved kit piece now — see tools/build_navtable.py:
+     a waisted pedestal, a machined rim with the light ring set in a groove,
+     twelve lens bosses in the well wall, a cable spine and a bolted flange,
+     every edge bevelled and the occlusion baked. The well's optics, the
+     standby graticule and the glass plate over it stay in JS below, because
+     they are the part that changes with the game's state. */
+  const haveTable = !!kit.navtable;
+  if (haveTable) {
+    const slotMat = { dark: M.dark, panel: M.panel, rail: M.rail, rubber: M.rubber,
+      emit: emissive(0x8fe4ff, 0.7) };
+    for (const p of kit.navtable) {
+      const m = new THREE.Mesh(p.geo, slotMat[p.slot] || M.dark);
+      m.userData.kit = true;
+      nav.add(m);
+    }
+  } else {
+    nav.add(cyl(0.26, 0.40, 0.62, 28, M.dark, 0, 0.31, 0));
+  }
   /* The top is an *annulus*, not a disc. It was a capped cylinder, so the
      projector well, its optics and its graticule were all built underneath a
      solid 1.6 m lid — which is precisely why the review saw a matte void: the
      table had no opening in it at all. */
-  {
+  if (!haveTable) {
     const skirt = new THREE.Mesh(
       new THREE.CylinderGeometry(0.80, 0.74, 0.10, 44, 1, true), M.panel);
     skirt.position.y = 0.67;
@@ -1534,11 +1562,11 @@ export function buildInterior(assets = {}) {
     top.rotation.x = -Math.PI / 2;
     top.position.y = 0.720;
     nav.add(top);
+    const navRim = new THREE.Mesh(new THREE.TorusGeometry(0.80, 0.018, 8, 64), emissive(0x8fe4ff, 0.7));
+    navRim.rotation.x = Math.PI / 2;
+    navRim.position.y = 0.72;
+    nav.add(navRim);
   }
-  const navRim = new THREE.Mesh(new THREE.TorusGeometry(0.80, 0.018, 8, 64), emissive(0x8fe4ff, 0.7));
-  navRim.rotation.x = Math.PI / 2;
-  navRim.position.y = 0.72;
-  nav.add(navRim);
   /* The projector well, and the plate over it.
 
      This was one flat emissive disc at 0.55, which in a room the exposure has
@@ -1556,11 +1584,13 @@ export function buildInterior(assets = {}) {
        the inside of it is exactly what has to be seen, so it is mirrored in X:
        a negative determinant makes three flip the front face for the whole
        object, which is the cheapest way to turn a tube inside out. */
-    const wall = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.705, 0.685, 0.062, 48, 1, true), M.dark);
-    wall.position.set(0, 0.689, 0);
-    wall.scale.x = -1;
-    nav.add(wall);
+    if (!haveTable) {
+      const wall = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.705, 0.685, 0.062, 48, 1, true), M.dark);
+      wall.position.set(0, 0.689, 0);
+      wall.scale.x = -1;
+      nav.add(wall);
+    }
     nav.add(cyl(0.70, 0.70, 0.012, 48, M.rubber, 0, 0.652, 0));  // well floor
     nav.add(cyl(0.10, 0.15, 0.052, 24, M.dark, 0, 0.684, 0));    // centre boss
     nav.add(cyl(0.105, 0.105, 0.008, 24, M.rail, 0, 0.712, 0));

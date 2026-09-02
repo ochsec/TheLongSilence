@@ -85,7 +85,8 @@ export class Codex {
       });
     });
 
-    this.main.innerHTML = this.renderEntry(this.sel);
+    // a fresh wrapper each render so the entry's entrance animation re-fires
+    this.main.innerHTML = `<div class="cx-enter">${this.renderEntry(this.sel)}</div>`;
     this.dirty = false;
   }
 

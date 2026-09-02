@@ -141,6 +141,24 @@ export async function loadInteriorAssets(renderer) {
   } catch (e) {
     console.warn('[interior] kit unavailable, falling back to primitives', e);
   }
+  /* The nav table, carved separately (tools/build_navtable.py): one part per
+     glTF node, each tagged with the cabin material slot it wants in its
+     extras. Uncompressed and small, so no Draco. */
+  try {
+    const gltf = await new GLTFLoader().loadAsync(BASE + 'navtable.glb');
+    const parts = [];
+    gltf.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      const slot = (o.userData && o.userData.slot) || (o.parent && o.parent.userData && o.parent.userData.slot)
+        || (o.material && o.material.name || '').replace(/^m_/, '') || 'dark';
+      const geo = o.geometry;
+      // three's GLTFLoader keeps COLOR_0 as `color`; the table uses it as AO
+      parts.push({ geo, slot });
+    });
+    if (parts.length) kit.navtable = parts;
+  } catch (e) {
+    console.warn('[interior] nav table unavailable, falling back to primitives', e);
+  }
   draco.dispose();
   return { tex, kit };
 }

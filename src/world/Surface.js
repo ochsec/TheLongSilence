@@ -2691,7 +2691,7 @@ void terrSet(vec3 p, vec3 dx, vec3 dy, vec3 nm, float lay, vec4 k, float kg,
      budget that pays for the roughness and occlusion in the near octaves. */
   if(k.w > 0.01)
     terrOct(p + vec3(103.0, 0.0, 61.0), dx, dy, nm, vec2(0.940, -0.342),
-            uTerSet.x, uTerInv.w, k.w, 0.0, 0.42, 0.0, 1.0, M);
+            uTerSet.x, uTerInv.w, k.w, 0.0, 0.42, 0.0, 0.0, M);
   if(k.z > 0.01)
     terrOct(p, dx, dy, nm, vec2(1.000,  0.000), uTerSet.x, uTerInv.z,
             k.z, 0.0, 0.42, 0.0, 1.0, M);

@@ -42,20 +42,22 @@
 
   <!-- ====================== BOOT ====================== -->
   <div id="boot">
+    <div class="boot-frame"><i class="fc tl"></i><i class="fc tr"></i><i class="fc bl"></i><i class="fc br"></i></div>
     <div class="boot-inner">
       <div class="boot-mark">
-        <svg viewBox="0 0 120 120" width="110" height="110">
+        <svg viewBox="0 0 120 120" width="96" height="96">
           <circle cx="60" cy="60" r="46" class="bm-ring"/>
           <circle cx="60" cy="60" r="34" class="bm-ring bm-ring2"/>
           <circle cx="60" cy="60" r="4"  class="bm-dot"/>
           <path d="M60 4 L60 18 M60 102 L60 116 M4 60 L18 60 M102 60 L116 60" class="bm-tick"/>
         </svg>
       </div>
-      <h1 class="boot-title">THE LONG SILENCE</h1>
-      <div class="boot-sub">DEEP SURVEY VESSEL &middot; <span class="accent">PALE SEEKER</span></div>
-      <div class="boot-bar"><i id="bootFill"></i></div>
+      <h1 class="boot-title"><img src="models/logo.webp" alt="THE LONG SILENCE" draggable="false"></h1>
+      <div class="boot-sub"><span>DEEP SURVEY VESSEL</span><i></i><span class="accent">PALE SEEKER</span><i></i><span>COMMISSION 1101</span></div>
+      <div class="boot-seq" id="bootSeq"></div>
+      <div class="boot-bar"><i id="bootFill"></i><b id="bootPct">0</b></div>
       <div class="boot-status" id="bootStatus">initialising</div>
-      <button id="bootStart" class="boot-start" hidden>WAKE</button>
+      <button id="bootStart" class="boot-start" hidden><i></i><span>WAKE</span><em>ENTER</em></button>
       <div class="boot-legal">requires WebGL2 &middot; headphones recommended</div>
     </div>
   </div>
@@ -65,6 +67,7 @@
        exist in the crew member's head: what they are looking at, what they
        were just told, and what they can reach. -->
   <div id="hud" class="hidden">
+    <div id="frame"><i class="fc tl"></i><i class="fc tr"></i><i class="fc bl"></i><i class="fc br"></i></div>
 
     <!-- aiming reticle, pilot only -->
     <div id="reticle" class="hidden">
@@ -117,15 +120,6 @@
     <div class="p-body codex-body">
       <div class="codex-nav" id="codexNav"></div>
       <div class="codex-main" id="codexMain"></div>
-    </div>
-  </div>
-
-  <!-- ====================== STAR MAP ====================== -->
-  <div id="starmap" class="panel hidden">
-    <div class="p-head"><h2>STELLAR CARTOGRAPHY</h2><button class="p-close" data-close="starmap">✕</button></div>
-    <div class="p-body map-body">
-      <canvas id="mapCanvas"></canvas>
-      <div class="map-side" id="mapSide"></div>
     </div>
   </div>
 

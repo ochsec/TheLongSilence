@@ -305,6 +305,14 @@ export class Engine {
       this.renderer.setRenderTarget(this.post.sceneTarget);
       this.renderer.autoClear = false;
       this.renderer.clearDepth();
+      /* The cabin's shadow maps are frozen after boot — except the canopy sun,
+         which the game asks to rebuild when the hull has turned. The flag is
+         armed here, after the world pass has already consumed it, or the
+         exterior render would eat it and the cabin would never see it. */
+      if (this.interiorShadowDirty) {
+        this.renderer.shadowMap.needsUpdate = true;
+        this.interiorShadowDirty = false;
+      }
       this.renderer.render(overlayScene, overlayCamera || this.camera);
       this.renderer.autoClear = prevAuto;
       calls += this.renderer.info.render.calls;

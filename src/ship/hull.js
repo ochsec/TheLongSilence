@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { hullKit } from './hullKit.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   M, dress, slab, panel, place, weld, polished, emitter, skyLit,
@@ -674,6 +675,23 @@ export function buildHull() {
   const L = [];   // lit from inside
   const C = [];   // cabin, unlit
 
+  /* The carved hull (tools/build_hull.py -> public/models/hull.glb), joined
+     per material and named for these buckets. When it is in hand it replaces
+     the procedural primary masses below — prow, cockpit, truss, pressure
+     hull, sail, outriggers — and everything functional that hangs off them
+     (vanes, dish, gear, lamps, plumes, boom) is built exactly as before
+     against the same datums. */
+  const K = hullKit.ready ? hullKit.parts : null;
+  if (K) {
+    const into = { paint: P, paint_big: PB, paint_fine: PF, structure: S, metal: T,
+      machinery: MC, accent: A, trim: R, glass: G, lit: L };
+    for (const [name, geos] of Object.entries(K)) {
+      const list = into[name] || P;
+      for (const g of geos) list.push(g);
+    }
+  }
+
+  if (!K) {
   /* ---------------------------------------------------- hammerhead prow
      Wide, flat and blunt: the instrument face. It is the part that tells you
      which way the ship is pointing from a kilometre away. A chin fairing under
@@ -1182,6 +1200,8 @@ export function buildHull() {
     }
   }
 
+  } // !K: procedural prow .. sail
+
   /* ------------------------------------------------------ radiator vanes
      Two large flat panels in a shallow V, swept aft. These are the ship's
      signature: they present a big, simple, angled plane that catches the key
@@ -1484,12 +1504,15 @@ export function buildHull() {
     ], 3.4, 0.30), { rot: [0, Math.PI / 2, 0.40 * s], pos: [4.9 * s, 0.6, 2] }));
   }
 
+  const nacelles = [];
+  if (K) {
+    nacelles.push({ x: 11.0, y: -3.4, z: 17.0 }, { x: -11.0, y: -3.4, z: 17.0 });
+  } else {
   /* --------------------------------------------------- engine outriggers
      Dark composite bodies on bone pylons. The value inversion is deliberate:
      the engines are the heaviest, hottest thing on the ship and painting them
      the same cream as the pressure hull is what made the whole stern read as
      one continuous lump. */
-  const nacelles = [];
 
   /* The thrust frame. Both booms used to root at the ship's centreline in open
      space aft of the pressure hull, overlapping each other there, and the mass
@@ -1615,6 +1638,7 @@ export function buildHull() {
 
     nacelles.push({ x, y, z });
   }
+  } // !K: procedural outriggers
 
   /* --------------------------------------------------------- survey dish
      Offset to port. The asymmetry is the point — a perfectly mirrored ship
@@ -1678,8 +1702,10 @@ export function buildHull() {
       }
       S.push(place(slab(2.6, 2.6, 0.6, 0.2), { pos: [px, py, pz + 0.5] }));
     };
-    quad(7.2, 1.6, -46, 0); quad(-7.2, 1.6, -46, 0);
-    quad(4.6, 3.2, 6, 0); quad(-4.6, 3.2, 6, 0);
+    // on the carved hull the bow is 8 m across and the pressure hull 10.4, so
+    // the quads sit on those flanks rather than on the old hammerhead's
+    if (K) { quad(4.6, 2.6, -44, 0); quad(-4.6, 2.6, -44, 0); quad(5.6, 3.6, 6, 0); quad(-5.6, 3.6, 6, 0); }
+    else { quad(7.2, 1.6, -46, 0); quad(-7.2, 1.6, -46, 0); quad(4.6, 3.2, 6, 0); quad(-4.6, 3.2, 6, 0); }
 
     /* ---- minimum gauge -----------------------------------------------
        An 84 m hull is about three hundred pixels wide from the chase camera,
@@ -1712,7 +1738,7 @@ export function buildHull() {
     // pressure bottles clustered on the ventral bay
     for (let i = 0; i < 3; i++) {
       T.push(place(new THREE.CapsuleGeometry(0.55, 2.2, 6, rseg(0.55, 18)), {
-        pos: [-1.7 + i * 1.7, -7.5, -3], rot: [Math.PI / 2, 0, 0],
+        pos: [-1.7 + i * 1.7, K ? -5.9 : -7.5, -3], rot: [Math.PI / 2, 0, 0],
       }));
     }
 
@@ -2098,6 +2124,17 @@ export function buildHull() {
   const bakeGeo = [];      // the subset that carries the hull shader
   const mkMesh = (list, mat, order, dressed) => {
     if (!list.length) return null;
+    /* mergeGeometries wants every geometry indexed the same way with the same
+       attribute set. The procedural parts are three primitives with uv and
+       index; the carved parts arrive indexed with position and normal only.
+       dress() reads neither uv nor index, so everything is brought to the
+       lowest common form first. */
+    list = list.map((x) => {
+      let h = x.index ? x.toNonIndexed() : x;
+      for (const k of Object.keys(h.attributes)) if (k !== 'position' && k !== 'normal') h.deleteAttribute(k);
+      if (!h.attributes.normal) h.computeVertexNormals();
+      return h;
+    });
     const g = mergeGeometries(list, false);
     /* Flat shading is what a de-indexed merge gives you, and it is why every
        barrel on this ship has always been a prism. creaseNormals() averages

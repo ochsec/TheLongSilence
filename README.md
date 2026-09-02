@@ -143,6 +143,36 @@ placement pass now answers per instance into three small float textures each
 frame, and the vertex shaders fetch their texel by instance id. It took the
 worst landed frame from 50 ms to 13 at 5.7 megapixels.
 
+**The hull is carved, not assembled.** `tools/build_hull.py` lofts the Pale
+Seeker in headless Blender — a stepped octagonal body from a faceted bow to a
+deep stern, panel bays and troughs cut into the skin, a swept sail, booms
+carrying faceted drive pods with real bells — and exports one GLB joined per
+material and named for the game's paint buckets. `ship/hull.js` takes those
+meshes in place of its procedural masses, keeps everything functional it
+already built (gear, radiator vanes, dish, lamps, plumes), and surfaces the
+lot with the same position-driven plating, bleach, soot and decals, baking
+occlusion from the geometry after load. No textures ship with the hull.
+
+**The cabin is lit by what is outside it.** The star reaches the flight deck
+through the canopy as a shadow-casting light whose map is rebuilt only when the
+hull has turned, so the canopy frame's bars sweep the console as you bank; the
+nearest lit world adds planet-shine in its own colour; and a few hundred dust
+motes drift through the cove light (`ship/CabinDust.js`). The nav table is a
+carved kit piece (`tools/build_navtable.py`) and the flight controls follow
+the stick, throttle and pedal inputs.
+
+**The deep sky is a galaxy, not a black rectangle.** The baked background
+(`gfx/Sky.js`) carries a Milky Way with a dark rift and a bulge, hashed
+unresolved star haze at three cell sizes, isolated emission complexes with
+ionised cores and a few distant galaxies. The camera has a front element:
+generated lens dirt lifts the veiling glare where the frame is bright, and the
+ghosts are images of a seven-blade iris.
+
+**The screen layer is designed.** A generated logotype, a boot sequence that
+ticks in as the loader reaches each subsystem, a bracketed frame the HUD sits
+inside, and an archive that is a tilted glass pane standing in the cabin rather
+than a wall over it.
+
 ## Verification
 
 ```

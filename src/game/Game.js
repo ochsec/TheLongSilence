@@ -7,6 +7,7 @@ import { generateGalaxy, generateSystem, mulberry32 } from '../world/generate.js
 import { Planet } from '../world/Planet.js';
 import { Star } from '../world/Star.js';
 import { Dust } from '../world/Dust.js';
+import { CabinDust } from '../ship/CabinDust.js';
 import { FoldTunnel } from '../gfx/FoldTunnel.js';
 import { LOGD_V_PARS, LOGD_V, LOGD_F_PARS, LOGD_F } from '../gfx/glsl/noise.js';
 import { AsteroidField } from '../world/Asteroids.js';
@@ -305,6 +306,34 @@ export class Game {
     this.canopyLight = new THREE.DirectionalLight(0xffffff, 0);
     this.interiorScene.add(this.canopyLight);
     this.interiorScene.add(this.canopyLight.target);
+    /* And it casts. A star through a canopy throws the frame's bars across the
+       console and sweeps them as the ship turns, which is the one moving light
+       a cabin can have and the strongest "real place" cue available. The box
+       is fitted to the flight deck; the map is rebuilt only when the hull's
+       attitude has actually changed — see Engine.interiorShadowDirty. */
+    this.canopyLight.castShadow = true;
+    this.canopyLight.shadow.mapSize.set(1024, 1024);
+    {
+      const c = this.canopyLight.shadow.camera;
+      c.left = -2.4; c.right = 2.4; c.top = 2.2; c.bottom = -1.6; c.near = 40; c.far = 80;
+      c.updateProjectionMatrix();
+    }
+    this.canopyLight.shadow.bias = -0.0008;
+    this.canopyLight.shadow.normalBias = 0.012;
+    this.canopyLight.shadow.radius = 1.4;
+    this.canopyLight.layers.set(INTERIOR_LAYER);
+    this._canopyQuat = new THREE.Quaternion();
+    /* Planet-shine into the cabin: the nearest lit world is the second light
+       source in any orbit, and until now it reached the hull but never the
+       room. Same colour and direction as the exterior shine light, in hull
+       axes, at a fraction of its strength. */
+    this.shineCabinLight = new THREE.DirectionalLight(0xffffff, 0);
+    this.shineCabinLight.layers.set(INTERIOR_LAYER);
+    this.interiorScene.add(this.shineCabinLight);
+    this.interiorScene.add(this.shineCabinLight.target);
+    this.cabinDust = new CabinDust(this.quality === 'low' ? 300 : 700);
+    this.cabinDust.object.layers.set(INTERIOR_LAYER);
+    this.interiorScene.add(this.cabinDust.object);
 
     this.dust = new Dust(this.quality === 'low' ? 900 : 2400, 6.0);
     this.scene.add(this.dust.object);
@@ -873,6 +902,7 @@ export class Game {
     const flightInput = (!uiOpen && flying)
       ? this.applyAutopilot(dt, input.state)
       : { pitch: 0, yaw: 0, roll: 0, strafeX: 0, strafeY: 0 };
+    this.lastControl = flightInput;
     ship.update(dt, flightInput, { time: this.time, foldCeiling });
 
     // ---- approach envelope: a soft floor rather than a wall
@@ -2276,6 +2306,41 @@ export class Game {
     // aimed in cabin space, using the star direction expressed in hull axes
     this.canopyLight.position.copy(toSunLocal).multiplyScalar(60);
     this.canopyLight.target.position.set(0, 1.2, -5.5);
+    // rebuild the canopy shadow only when the hull has turned by more than a
+    // quarter of a degree since the last map — a cabin at rest costs nothing
+    if (this.canopyLight.intensity > 0.02 && this._canopyQuat.angleTo(ship.quat) > 0.0045) {
+      this._canopyQuat.copy(ship.quat);
+      this.engine.interiorShadowDirty = true;
+    }
+    // planet-shine, in hull axes
+    {
+      const sl = this.shineLight;
+      _v.copy(sl.position).normalize().applyQuaternion(_q.copy(ship.quat).invert());
+      const through = Math.max(0, -_v.z) * 0.7 + Math.max(0, _v.y) * 0.5 + 0.15;
+      this.shineCabinLight.color.copy(sl.color);
+      this.shineCabinLight.intensity += (sl.intensity * through * 0.55 - this.shineCabinLight.intensity)
+        * Math.min(1, dt * 3);
+      this.shineCabinLight.position.copy(_v).multiplyScalar(40);
+      this.shineCabinLight.target.position.set(0, 1.0, -2.0);
+    }
+    this.cabinDust.update(dt, this.interiorCam, this.engine.renderer.domElement.height,
+      this.mode === 'exterior' ? 0 : 1);
+    /* The flight controls move. The sidestick follows the pitch and roll
+       commands, the throttle levers follow the throttle, the pedals the yaw —
+       small angles, sprung, so a hand on the stick reads as a hand on the
+       stick rather than as a hinge. */
+    {
+      const c = this._ctrlView || (this._ctrlView = { p: 0, r: 0, y: 0, t: 0 });
+      const cmd = this.lastControl || { pitch: 0, roll: 0, yaw: 0 };
+      const k = Math.min(1, dt * 9);
+      c.p += (cmd.pitch - c.p) * k; c.r += (cmd.roll - c.r) * k; c.y += (cmd.yaw - c.y) * k;
+      c.t += (this.ship.throttle - c.t) * Math.min(1, dt * 5);
+      for (const a of this.interior.animated || []) {
+        if (a.kind === 'stick') { a.obj.rotation.x = -c.p * 0.22; a.obj.rotation.z = -c.r * 0.20; }
+        else if (a.kind === 'throttle') { a.obj.rotation.x = -0.25 + c.t * 0.55; }
+        else if (a.kind === 'pedal') { a.obj.rotation.x = c.y * 0.12 * (a.side || 1); }
+      }
+    }
 
     // ---- diegetic instruments
     if (this.holoMap) this.holoMap.update(dt, this.interiorCam);
@@ -2969,6 +3034,14 @@ export class Game {
     this.engine.sunVis += ((onScreen && behind > 0.1
       ? THREE.MathUtils.clamp(behind, 0, 1) * bigDisc : 0)
       - this.engine.sunVis) * Math.min(1, dt * 6);
+    /* Inside the cabin the star is seen through the canopy frame, and the
+       radial march past those bars is exactly the volumetric shaft a room
+       full of dust would show. In space the same pass at this strength was
+       hiding the star's own modelled corona (see PostFX), so it stays quiet
+       out there. */
+    const fu = this.engine.post.mat.flare.uniforms;
+    const rayWant = (this.mode === 'exterior') ? 0.13 : 0.38;
+    fu.uRayStrength.value += (rayWant - fu.uRayStrength.value) * Math.min(1, dt * 4);
 
     const spdN = ship.foldMode ? 1 : Math.min(1, ship.speed / (ship.maxSpeed * ship.boostMul));
     u.uRadial.value = ship.foldMode ? 0.048 : spdN * spdN * 0.016;

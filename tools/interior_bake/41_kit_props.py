@@ -542,15 +542,40 @@ def coverall(name):
 
 
 def pipe_run(name, L=2.2):
+    """Four services along the ceiling: two coolant lines, a bus duct and a
+       fluid line, with flanged couplings where the runs join between bays and
+       lathed saddle clamps on straps up to the frame. It was four cylinders
+       and three boxes — the boxes read as boxes from the deck, which on a
+       ceiling the eye sweeps every time it looks up was most of the "blocky"
+       verdict on the corridor."""
     B = Build()
+    DK, AC, RAIL = MI['KIT_DARK'], MI['KIT_ACCENT'], MI['KIT_RAIL']
+    runs = []
     for k in range(4):
-        y = 0.0 - k*0.052
-        r = 0.030 + (k % 2)*0.010
-        cyl_x(B, y, 0.0, -L/2, L/2, r, MI['KIT_DARK'] if k != 2 else MI['KIT_ACCENT'], 10)
+        y = 0.0 - k*0.054
+        r = 0.030 + (k % 2)*0.011
+        mat = DK if k != 2 else AC
+        cyl_x(B, y, 0.0, -L/2, L/2, r, mat, 14)
+        runs.append((y, r))
+        # a flanged coupling on each run, staggered so they do not line up
+        xc = -L*0.30 + k*L*0.18
+        lathe(B, (xc, y, 0.0), (1.0, 0.0, 0.0),
+              [(r*1.0, -0.055), (r*1.35, -0.050), (r*1.35, -0.030), (r*1.15, -0.028),
+               (r*1.15, 0.028), (r*1.35, 0.030), (r*1.35, 0.050), (r*1.0, 0.055)],
+              RAIL, seg=14, cap0=False, cap1=False)
+    # saddle clamps: a lathed band round every run at three stations, and a
+    # strap up to the ceiling frame carrying all four
     for k in range(3):
         x = -L/2 + L*(0.16 + 0.34*k)
-        B.box(x-0.026, -0.20, -0.055, x+0.026, 0.055, 0.055, MI['KIT_DARK'])
+        for (y, r) in runs:
+            lathe(B, (x, y, 0.0), (1.0, 0.0, 0.0),
+                  [(r*1.02, -0.016), (r*1.22, -0.014), (r*1.22, 0.014), (r*1.02, 0.016)],
+                  RAIL, seg=14, cap0=False, cap1=False)
+        # the strap: a thin bar behind the runs and a foot on the frame
+        B.box(x-0.014, -0.215, -0.008, x+0.014, 0.060, 0.008, DK)
+        B.box(x-0.030, 0.052, -0.030, x+0.030, 0.062, 0.030, DK)
     return B.obj(name)
+
 
 
 # ------------------------------------------------------- personal effects

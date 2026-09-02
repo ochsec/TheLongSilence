@@ -110,6 +110,8 @@ export class HUD {
     const g = this.game;
     const piloting = g.mode === 'pilot' || g.mode === 'exterior';
     const uiOpen = g.starmap.open || g.codex.open;
+    // a panel owns the frame while it is up; the rest of the layer steps back
+    this.root.classList.toggle('dim', !!g.codex.open);
 
     // ---- reticle only when you are actually flying
     this.el.reticle.classList.toggle('hidden', !piloting || uiOpen);
