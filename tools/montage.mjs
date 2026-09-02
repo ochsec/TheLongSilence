@@ -107,10 +107,19 @@ const VISTA_UP = `
       const T = g.landed.t;
       Object.defineProperty(g.landed, 't', { get: () => T, set: () => {}, configurable: true });
       g.disembark();`;
+const HAB_OPEN = `
+      g.director.stop(); g.setLayer('hud', false);
+      g.mode = 'walk'; g.player.mode = 'walk';
+      g.pose({ kind: 'terran', dist: 1.35, phase: 50, elev: 8 });
+      DECK_AIM(g);
+      // the open floor aft of the table: more than a metre from every wall
+      g.player.pos.set(0.35, 0, 6.30); g.player.yaw = 0.0; g.player.pitch = -0.04;`;
 const SHOTS = [
   {
-    name: '01-seat', secs: 4, hold: 0.4, wipe: 1.0,
-    /* Standing at the seat: E, and the cockpit takes the player. */
+    name: '01-seat', secs: 5, hold: 1.9, wipe: 1.0,
+    /* Standing at the seat: E, the cockpit takes the player; the wipe waits
+       until both builds are seated, because the sit itself swings the camera
+       round the chair and the two swings do not match. */
     setup: `
       g.director.stop(); g.setLayer('hud', false);
       g.mode = 'walk'; g.player.mode = 'walk';
@@ -120,12 +129,23 @@ const SHOTS = [
     `,
     drive: `
       if (K.at(3)) K.tap('KeyE');
-      K.stick(0.6 * K.env(60, 120, 20), 0.3 * K.env(70, 120, 20), i > 50 ? 1 : 0);
+      K.stick(0.6 * K.env(80, 150, 20), 0.3 * K.env(90, 150, 20), i > 70 ? 1 : 0);
     `,
   },
   {
-    name: '02-vista', secs: 8,
-    /* The ridge: the widest view the ground has, walked toward the monolith. */
+    name: '02-descent', secs: 13, solo: true, hud: true,
+    /* L: the descent, as the game plays it, on its own. */
+    setup: `
+      g.director.stop(); g.setLayer('hud', true); g.inspect({ off: true });
+      g.mode = 'exterior';
+      g.pose({ kind: 'terran', dist: 1.5, phase: 70, elev: 8 });
+    `,
+    drive: `
+      if (K.at(6)) K.tap('KeyL');
+    `,
+  },
+  {
+    name: '03-vista', secs: 8,
     setup: `
       g.director.stop(); g.setLayer('hud', false);${VISTA_UP}
       g.player.pos.set(71.9, 0, -151.4); g.player.yaw = -0.443; g.player.pitch = 0.02;
@@ -138,7 +158,7 @@ const SHOTS = [
     `,
   },
   {
-    name: '03-landed', secs: 8,
+    name: '04-landed', secs: 8,
     setup: `
       g.director.stop(); g.setLayer('hud', false);
       g.mode = 'exterior';
@@ -157,8 +177,7 @@ const SHOTS = [
     `,
   },
   {
-    name: '04-flight', secs: 10,
-    /* Chase view, flown: throttle up, a banking turn across the lit world. */
+    name: '05-flight', secs: 10,
     setup: `
       g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
       g.mode = 'exterior';
@@ -177,9 +196,11 @@ const SHOTS = [
     `,
   },
   {
-    name: '05-flyby', secs: 8,
-    /* A camera riding just off the sunlit flank while the ship is flown:
-       every puff, ember and shard the manoeuvre makes is in frame. */
+    name: '06-flyby', secs: 8,
+    /* A camera riding just off the sunlit flank while the ship is flown. The
+       camera is hull-fixed, so the ship must not roll here — with a roll the
+       whole sky wheeled round the frame. A gentle weave in yaw and pitch
+       fires the RCS and pans the world slowly behind the hull. */
     setup: `
       g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
       g.mode = 'exterior';
@@ -194,25 +215,21 @@ const SHOTS = [
     `,
     drive: `
       K.hold('thrUp');
-      if (i > 15 && i < 200) K.hold('rollL');
-      K.stick(4.5 * K.env(15, 210, 20), -0.6 * K.env(40, 200, 20));
+      K.stick(1.6 * K.env(20, 110, 20) - 1.4 * K.env(130, 220, 20), 0.5 * K.env(60, 160, 20));
     `,
   },
   {
-    name: '06-habitat', secs: 9,
-    setup: `
-      g.director.stop(); g.setLayer('hud', false);
-      g.mode = 'walk'; g.player.mode = 'walk';
-      g.pose({ kind: 'terran', dist: 1.35, phase: 50, elev: 8 });
-      DECK_AIM(g);
-      g.player.pos.set(-1.28, 0, 6.20); g.player.yaw = 0.0; g.player.pitch = -0.04;
+    name: '07-habitat', secs: 9,
+    /* From the open floor by the porthole: a couple of steps in, then look
+       along the lockers, across to the port, up at the ducts, and ahead. */
+    setup: `${HAB_OPEN}
     `,
     drive: `
-      if (i > 6 && i < 50) { K.walk(); K.lookTo(0.0, -0.04); }
-      if (i >= 56 && i < 112) K.lookTo(-0.78, -0.12, 0.10);
-      if (i >= 120 && i < 176) K.lookTo(0.0, -0.04, 0.10);
-      if (i >= 182 && i < 206) { K.walk(); K.lookTo(0.0, -0.04, 0.12, 18, 0.5); }
-      if (i >= 212) K.lookTo(-0.44, -0.02, 0.09);
+      if (i > 6 && i < 42) { K.walk(); K.lookTo(0.0, -0.04); }
+      if (i >= 48 && i < 104) K.lookTo(0.95, -0.06, 0.10);       // along the lockers
+      if (i >= 112 && i < 172) K.lookTo(-1.05, -0.02, 0.10);     // across to the port
+      if (i >= 180 && i < 230) K.lookTo(-0.25, 0.32, 0.10);      // up at the ducts
+      if (i >= 232) K.lookTo(0.12, -0.02, 0.09);                 // and ahead
     `,
   },
 ];
@@ -235,7 +252,6 @@ const REEL = [
     drive: `
       if (K.at(12)) K.tap('KeyV');
       if (i > 20) K.hold('thrUp');
-      if (i > 60 && i < 190) K.hold('rollL');
       if (i > 180 && i < 260) K.hold('boost');
       K.stick(3.8 * K.env(40, 200, 24), 1.3 * K.env(90, 220, 24));
       K.stick(-1.5 * K.env(230, 300, 20), -0.7 * K.env(240, 300, 20));
@@ -257,18 +273,7 @@ const REEL = [
     `,
   },
   {
-    name: 'r3-descent', secs: 14,
-    setup: `
-      g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
-      g.mode = 'exterior';
-      g.pose({ kind: 'terran', dist: 1.5, phase: 70, elev: 8 });
-    `,
-    drive: `
-      if (K.at(6)) K.tap('KeyL');
-    `,
-  },
-  {
-    name: 'r4-walk', secs: 10,
+    name: 'r3-walk', secs: 10,
     setup: `
       g.director.stop(); g.setLayer('hud', false);${VISTA_UP}
       g.player.pos.set(71.9, 0, -151.4); g.player.yaw = -0.443; g.player.pitch = 0.0;
@@ -282,21 +287,15 @@ const REEL = [
     `,
   },
   {
-    name: 'r5-habitat', secs: 8,
-    setup: `
-      g.director.stop(); g.setLayer('hud', false);
-      g.mode = 'walk'; g.player.mode = 'walk';
-      g.pose({ kind: 'terran', dist: 1.35, phase: 50, elev: 8 });
-      DECK_AIM(g);
-      g.player.pos.set(-1.28, 0, 6.20); g.player.yaw = 0.0; g.player.pitch = -0.04;
+    name: 'r4-habitat', secs: 8,
+    setup: `${HAB_OPEN}
+      g.player.pos.set(-0.3, 0, 6.2); g.player.yaw = 0.25;
     `,
     drive: `
-      if (i > 4 && i < 46) { K.walk(); K.lookTo(0.05, -0.04); }
-      if (i >= 50 && i < 100) K.lookTo(-0.85, -0.10, 0.10);
-      if (i >= 104 && i < 150) K.lookTo(0.35, 0.22, 0.10);
-      if (i >= 152 && i < 180) K.lookTo(0.0, -0.04, 0.11);
-      if (i >= 180 && i < 206) { K.walk(); K.lookTo(0.0, -0.04, 0.12, 18, 0.5); }
-      if (i >= 210) K.lookTo(-0.44, -0.02, 0.09);
+      if (i > 4 && i < 40) { K.walk(); K.lookTo(0.25, -0.04); }
+      if (i >= 46 && i < 100) K.lookTo(-1.10, -0.08, 0.10);      // the port and the net
+      if (i >= 106 && i < 160) K.lookTo(0.55, 0.30, 0.10);       // up the ducts, lockers
+      if (i >= 166) K.lookTo(0.05, -0.02, 0.09);
     `,
   },
 ];
@@ -382,6 +381,7 @@ async function record() {
   });
   for (const shot of ALL) {
     if (ONLY && !shot.name.includes(ONLY)) continue;
+    if (shot.solo && TAG === 'old') continue;      // the new build on its own
     const seg = `${OUT}/${TAG}-${shot.name}.mp4`;
     // the comparisons hide the HUD and the title card (two different HUDs
     // would be the loudest thing in a wipe); the reel is the game as played
@@ -453,6 +453,16 @@ im.save(${JSON.stringify(file)})`]);
   for (const shot of SHOTS) {
     if (ONLY && !shot.name.includes(ONLY)) continue;
     const a = `${OUT}/old-${shot.name}.mp4`, b = `${OUT}/new-${shot.name}.mp4`;
+    if (shot.solo) {
+      if (!fs.existsSync(b)) { console.log('missing', shot.name); continue; }
+      const out = `${OUT}/cmp-${shot.name}.mp4`;
+      execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', b,
+        '-loop', '1', '-t', String(shot.secs), '-i', lr,
+        '-filter_complex', `[0:v][1:v]overlay=${m}:${my}[v]`, '-map', '[v]', ...enc, out]);
+      parts.push(out);
+      console.log('solo', shot.name);
+      continue;
+    }
     if (!fs.existsSync(a) || !fs.existsSync(b)) { console.log('missing', shot.name); continue; }
     const out = `${OUT}/cmp-${shot.name}.mp4`;
     const hold = shot.hold ?? 0.8, wipe = shot.wipe ?? 1.4;
