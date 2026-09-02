@@ -118,7 +118,14 @@ float cloudDens(vec3 p, float vor, float scale, float cover, float det){
      area-weighted mean, so this redistributes cloud rather than adding it —
      and it had to come down with the rain term, whose mean fell along with the
      area each system covers. */
-  cover = clamp(cover + itcz*0.27 + track*0.19 + rain*0.15 - horse*0.27 - 0.042, 0.0, 1.0);
+  /* Regional weather. A photograph of a living world has whole oceans of
+     clear air between systems and whole seas under one sheet: the cover is
+     not one number over the sphere. A very low-frequency mask redistributes
+     it, zero-mean, at about a third of the range — enough that a hemisphere
+     has clear and overcast provinces, not so much that any is empty. */
+  float region = fbm(vec3(p.x, p.y*1.4, p.z)*scale*0.16 + 5.0, 2);
+  cover = clamp(cover + itcz*0.27 + track*0.19 + rain*0.15 - horse*0.27 - 0.042
+                + region*0.36, 0.0, 1.0);
 
   // squashed in latitude — structures stretch along the flow
   vec3 z = vec3(p.x, p.y*2.35, p.z) * scale;
@@ -129,7 +136,13 @@ float cloudDens(vec3 p, float vor, float scale, float cover, float det){
   // from four and the pass costs a third less.
   float base  = fbm(z*0.52, 3)*0.5 + 0.5;                    // synoptic systems
   float cells = 1.0 - turbulence(z*2.6 + 11.0, 3, 2.12, 0.56); // convective tops
-  float field = base*0.66 + cells*0.34;
+  /* Fronts. The long, thin, arcing bands that wrap a low and trail off it
+     for a thousand kilometres are the most identifiable cloud shape from
+     orbit and a blobby fbm cannot make one: they are ridges of a stretched
+     field. Confined to the storm track and the rainbands, where fronts are. */
+  float front = ridged(vec3(z.x*0.9, z.y*0.42, z.z*0.9) + 17.0, 3);
+  float frontK = smoothstep(0.58, 0.90, front) * (track*0.8 + rain*0.6 + 0.15);
+  float field = base*0.60 + cells*0.30 + frontK*0.22;
 
   if(det > 0.01){
     float fine = 1.0 - turbulence(z*8.5 + 27.0, 3, 2.2, 0.55);
@@ -139,12 +152,15 @@ float cloudDens(vec3 p, float vor, float scale, float cover, float det){
   // Coverage is a threshold, not a multiply: raising cover should grow the
   // *area* of the systems, not fog the gaps between them.
   float thr = mix(0.72, 0.30, cover);
-  float dens = smoothstep(thr, thr + 0.20, field);
+  // A narrower ramp: cloud has an edge. At 0.20 every system faded out over
+  // a tenth of its own width and the deck read as a soft mottle.
+  float dens = smoothstep(thr, thr + 0.13, field);
 
-  // Erode the edges with the fine field so nothing ends on a clean contour.
+  // Erode the edges with the fine field so nothing ends on a clean contour,
+  // and break the interiors into cumulus cells rather than a sheet.
   if(det > 0.01){
     float ero = fbm(z*13.0 + 61.0, 3)*0.5 + 0.5;
-    dens *= 0.62 + 0.38*smoothstep(0.20, 0.72, ero + dens*0.45);
+    dens *= 0.55 + 0.45*smoothstep(0.18, 0.70, ero + dens*0.45);
   }
   // The eye. A cyclone is identified by the hole in the middle of it far more
   // than by the spiral, and the hole is the one part a warp cannot produce.
