@@ -57,88 +57,110 @@ const DECK_AIM = `(g, tilt = 0.30) => {
   g.ship.quat.setFromRotationMatrix(new M4().lookAt(new V(0, 0, 0), f, up));
 }`;
 
+/* ---- the hand ----------------------------------------------------------
+   Everything below is *played*. Inputs come from a small model of a person
+   at a mouse and keyboard rather than from constant deltas: a look target is
+   pursued with hand inertia (velocity smoothing), so a turn eases in and out
+   and overshoots a little; a low-frequency drift and a fine tremor sit under
+   every hold; throttle, roll and stick inputs ride smoothstep envelopes. It
+   is deterministic (sines of the frame clock, no Math.random), which is what
+   keeps the two builds aligned across a wipe. Runs inside the page. */
+const HAND = `(g, i, n, K) => {
+  const H = window.__hand && window.__hand.n === n && window.__hand.i === i - 1
+    ? window.__hand : (window.__hand = { vx: 0, vy: 0, n, i });
+  H.i = i; H.n = n;
+  const t = i / 30;
+  const wrap = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+  // drift: the head is never still; tremor: the hand is never still
+  const drift = (k) => Math.sin(t * 0.61 + k) * 0.5 + Math.sin(t * 1.37 + k * 2.1) * 0.3 + Math.sin(t * 2.9 + k * 0.7) * 0.2;
+  const trem = (k) => (Math.sin(t * 23.0 + k) + Math.sin(t * 37.0 + k * 1.7) * 0.6) * 0.35;
+  K.env = (a, b, r = 14) => {
+    const up = Math.min(1, Math.max(0, (i - a) / r)), dn = Math.min(1, Math.max(0, (b - i) / r));
+    const ss = (x) => x * x * (3 - 2 * x);
+    return ss(up) * ss(dn);
+  };
+  // pursue a head target in radians (yaw, pitch) with inertia; px/frame capped
+  K.lookTo = (Y, P, gain = 0.09, vmax = 18, wander = 1.0) => {
+    const ey = wrap(Y + drift(1.0) * 0.06 * wander - g.player.yaw);
+    const ep = (P + drift(4.0) * 0.03 * wander) - g.player.pitch;
+    const dx = -ey / 0.0024 * gain, dy = -ep / 0.0024 * gain;
+    H.vx += (dx - H.vx) * 0.22; H.vy += (dy - H.vy) * 0.22;
+    const cl = (v) => Math.max(-vmax, Math.min(vmax, v));
+    K.mouse(cl(H.vx) + trem(0.3) * wander, cl(H.vy) + trem(2.1) * 0.6 * wander);
+  };
+  // a stick input, as the same hand: envelope-shaped, with tremor on top
+  K.stick = (dx, dy, k = 1.0) => K.mouse(dx * k + trem(0.5) * 0.8 * k, dy * k + trem(3.3) * 0.5 * k);
+  K.walk = (on = true) => { if (on) K.hold('thrUp'); };
+  K.at = (f) => i === f;
+  K.drift = drift;
+}`;
+
+/* ---- the comparison shots: old build wiped to new ------------------- */
 const SHOTS = [
   {
-    name: '01-deck', secs: 9,
-    /* Walk forward out of the corridor onto the flight deck with a world
-       filling the glass; stop short of the seat and look up into it. */
+    name: '01-cockpit', secs: 11,
+    /* Walk the corridor onto the deck, look at the seat, sit (E), take the
+       helm and fly: the world crosses the glass as the throttle comes up. */
     setup: `
       g.director.stop(); g.setLayer('hud', false);
       g.mode = 'walk'; g.player.mode = 'walk';
-      g.pose({ kind: 'terran', dist: 1.35, phase: 50, elev: 8 });
-      DECK_AIM(g);
-      g.player.pos.set(0.0, 0, -0.90); g.player.yaw = 0.0; g.player.pitch = 0.0;
+      g.pose({ kind: 'terran', dist: 1.5, phase: 55, elev: 8 });
+      DECK_AIM(g, 0.12);
+      g.player.pos.set(0.0, 0, -1.2); g.player.yaw = -0.10; g.player.pitch = 0.0;
     `,
-    /* Walkability (probe of _blocked/_halfWidthAt): the corridor is free for
-       x in [-0.75, 0.6]; the deck is open at z -4.0 and blocked across the
-       middle from z -4.5 forward by the seat (x 0.62, z -4.72) and console.
-       So: 3 m forward to z -4.0, a short side-step to port so the glass is
-       ahead rather than the seat back, stop, and lift the eyes. */
     drive: `
-      if (i > 8 && i < 62) K.hold('thrUp');
-      if (i > 30 && i < 42) K.hold('yawL');           // 0.7 m to port
-      if (i > 8 && i < 62) K.mouse(Math.sin(i * 0.09) * 1.4, Math.cos(i * 0.07) * 0.4);
-      if (i >= 70 && i < 130) K.mouse(0.5, -1.5);      // eyes up into the glass
-      if (i >= 150 && i < 200) K.mouse(-1.2, 0.0);     // and a slow look to port
+      if (i > 5 && i < 58) { K.walk(); K.lookTo(-0.10 + Math.sin(i * 0.05) * 0.12, 0.02 + Math.sin(i * 0.08) * 0.03); }
+      if (i >= 58 && i < 86) K.lookTo(-0.45, -0.16, 0.12);      // the seat
+      if (K.at(86)) K.tap('KeyE');                                // sit
+      // at the helm: the mouse is the stick now
+      if (i > 150 && i < 305) K.hold('thrUp');
+      K.stick(6.5 * K.env(150, 270, 20), 1.6 * K.env(180, 250, 20), i > 140 ? 1 : 0);
+      K.stick(-3.5 * K.env(275, 330, 16), -0.8 * K.env(280, 330, 16), i > 140 ? 1 : 0);
     `,
   },
   {
     name: '02-habitat', secs: 9,
-    /* Walk the habitat forward from its aft end, looking left along the
-       lockers, right past the porthole, and ahead to the deck. */
     setup: `
       g.director.stop(); g.setLayer('hud', false);
       g.mode = 'walk'; g.player.mode = 'walk';
       g.pose({ kind: 'terran', dist: 1.35, phase: 50, elev: 8 });
       DECK_AIM(g);
-      // the port lane: the only way past the table and the crates is x in
-      // [-1.35, -1.2] between z 1.5 and 3.5 (walkability probe), and the aft
-      // starboard corner is the cargo net
       g.player.pos.set(-1.28, 0, 6.20); g.player.yaw = 0.0; g.player.pitch = -0.04;
     `,
-    /* Walking follows the look, so the head turns happen standing still:
-       down the port lane past the lockers and the table, stop short of the
-       corridor, look right across the habitat and back ahead to the deck. */
+    /* Down the port lane (the only way past the table), stop, look across
+       the habitat, back ahead, on down the lane, end on the corridor. */
     drive: `
-      if (i > 6 && i < 50) K.hold('thrUp');                       // 2.5 m to z 3.9
-      if (i >= 58 && i < 110) K.mouse(6.2, 0.4);       // right, across the habitat
-      if (i >= 122 && i < 174) K.mouse(-6.2, -0.4);    // and back to dead ahead
-      if (i >= 182 && i < 206) K.hold('thrUp');        // on down the lane to z 2.3
-      if (i >= 182 && i < 206) K.mouse(Math.sin(i * 0.11) * 0.5, 0.0);
-      // the bulkhead face is dead ahead from the lane; the corridor opening
-      // and the deck beyond it are to the right of it
-      if (i >= 212 && i < 250) K.mouse(4.2, -0.3);
+      if (i > 6 && i < 50) { K.walk(); K.lookTo(0.0, -0.04); }
+      if (i >= 56 && i < 112) K.lookTo(-0.78, -0.12, 0.10);
+      if (i >= 120 && i < 176) K.lookTo(0.0, -0.04, 0.10);
+      if (i >= 182 && i < 206) { K.walk(); K.lookTo(0.0, -0.04, 0.12, 18, 0.5); }
+      if (i >= 212) K.lookTo(-0.44, -0.02, 0.09);
     `,
   },
   {
-    name: '03-helm', secs: 9,
-    /* Take the helm and fly: sit, then swing the nose so the world crosses
-       the canopy while the throttle comes up. The hands follow the stick and
-       the RCS answers the turn. */
+    name: '03-flight', secs: 10,
+    /* Chase view, flown: throttle up, a banking turn across the lit world,
+       ease out, a shallow pull. All of it under one hand. */
     setup: `
-      g.director.stop(); g.setLayer('hud', false);
-      g.mode = 'walk'; g.player.mode = 'walk';
-      g.pose({ kind: 'terran', dist: 1.6, phase: 55, elev: 8 });
-      DECK_AIM(g, 0.10);   // lower in the glass: the console has to stay in frame
-      const st = g.interior.stations.find((x) => x.id === 'seat');
-      g.player.pos.set(st.pos.x + 0.05, 0, st.pos.z + 0.55); g.player.yaw = 0.0; g.player.pitch = -0.05;
-      // the station in reach is resolved during update, so step once before
-      // pressing E or interact() finds nothing and the player walks instead
-      window.__step();
-      g.interact();
+      g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
+      g.mode = 'exterior';
+      g.pose({ kind: 'terran', dist: 2.4, phase: 60, elev: 6 });
+      // nose on the world, so the chase view flies across it, not away from it
+      const V = g.ship.absPos.constructor;
+      const tp = new V().copy(g.target.absPos).sub(g.ship.absPos).normalize();
+      const M4 = g.camera.matrixWorld.constructor;
+      const f = tp.clone().applyAxisAngle(new V(0, 1, 0), 0.55);   // limb ahead-left
+      g.ship.quat.setFromRotationMatrix(new M4().lookAt(new V(0, 0, 0), f, new V(0, 1, 0)));
     `,
     drive: `
-      // a gentle turn to starboard: the world crosses the glass and stays in it
-      if (i > 30 && i < 170) K.mouse(1.5, 0.0);
-      if (i > 60 && i < 200) K.hold('thrUp');
-      if (i > 170 && i < 250) K.mouse(-0.9, -0.25);
+      if (i > 5 && i < 275) K.hold('thrUp');
+      if (i > 40 && i < 150) K.hold('rollL');
+      K.stick(3.2 * K.env(30, 190, 24), -0.9 * K.env(110, 210, 20));
+      K.stick(1.2 * K.env(220, 300, 20), 1.6 * K.env(215, 295, 20));
     `,
   },
   {
     name: '04-landed', secs: 9,
-    /* On the ground: step off toward the landing site across open ground,
-       looking around as you go. The route runs over open savannah, not
-       through the trees. */
     setup: `
       g.director.stop(); g.setLayer('hud', false);
       g.mode = 'exterior';
@@ -148,80 +170,130 @@ const SHOTS = [
       const T = g.landed.t;
       Object.defineProperty(g.landed, 't', { get: () => T, set: () => {}, configurable: true });
       g.disembark();
-      // 78 m aft of the ship on open grass, walking up to it: the hull grows
-      // from a shape between the trees to a wall of plating and gear
       g.player.pos.set(2.0, 0, 78); g.player.yaw = 0.0; g.player.pitch = 0.04;
     `,
     drive: `
-      if (i > 5 && i < 215) K.hold('thrUp');           // stop short of the tree at z 64
-      if (i > 5 && i < 215) K.mouse(Math.sin(i * 0.05) * 1.2, Math.cos(i * 0.06) * 0.4);
-      if (i > 150 && i < 230) K.mouse(0.0, -0.9);   // eyes up as the hull fills the frame
-    `,
-  },
-  {
-    name: '05-flyby', secs: 8,
-    /* Flying, seen from a camera riding just off the sunlit flank: throttle
-       up, roll and yaw across a lit world. The camera is fixed to the hull
-       (inspect with no subject is hull-local), so every puff, ember and
-       tumbling shard the manoeuvre produces is in frame and the hull is lit. */
-    setup: `
-      g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
-      g.mode = 'exterior';
-      g.pose({ kind: 'terran', dist: 2.6, phase: 118, elev: 6 });
-      const V = g.ship.absPos.constructor, Q = g.ship.quat.constructor;
-      const ts = new V().copy(g.star.absPos).sub(g.ship.absPos).normalize()
-        .applyQuaternion(new Q().copy(g.ship.quat).invert());
-      const d = new V().copy(ts).multiplyScalar(0.6).add(new V(0.5, 0.3, -0.6)).normalize();
-      g.inspect({ dist: 1.35, az: Math.atan2(d.x, d.z) * 180 / Math.PI,
-        el: Math.asin(Math.max(-1, Math.min(1, d.y))) * 180 / Math.PI, fov: 40 });
-      g.ship.throttle = 0.25;
-    `,
-    drive: `
-      K.hold('thrUp');
-      if (i > 15 && i < 200) K.hold('rollL');
-      if (i > 15 && i < 210) K.mouse(4.5, -0.6);
-    `,
-  },
-  {
-    name: '06-crescent', secs: 8,
-    /* Chase view toward a crescent with the star past its limb; a slow yaw
-       walks the star behind the silhouette and out the other side. */
-    setup: `
-      g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
-      g.mode = 'exterior';
-      g.pose({ kind: 'terran', dist: 3.0, phase: 140, elev: 0 });
-      const V = g.ship.absPos.constructor;
-      const ts = new V().copy(g.star.absPos).sub(g.ship.absPos).normalize();
-      const tp = new V().copy(g.target.absPos).sub(g.ship.absPos).normalize();
-      const f = new V().copy(ts).multiplyScalar(0.55).add(tp).normalize();
-      g.ship.quat.setFromUnitVectors(new V(0, 0, -1), f);
-      // close on the port flank, a little below and behind: the hull is a
-      // silhouette full of equipment against the star and the crescent
-      g.inspect({ dist: 1.0, az: 150, el: -8, fov: 38 });
-    `,
-    /* The camera is derived every frame from where the star and the crescent
-       actually are in hull space: behind the ship on the line toward them,
-       swung to one side so the disc clears the silhouette, close enough that
-       the hull's equipment reads against it. The ship yaws under real input
-       meanwhile, so the star slides across behind the hull. */
-    drive: `
-      const V = g.ship.absPos.constructor, Q = g.ship.quat.constructor;
-      const inv = new Q().copy(g.ship.quat).invert();
-      const ts = new V().copy(g.star.absPos).sub(g.ship.absPos).normalize().applyQuaternion(inv);
-      const tp = new V().copy(g.target.absPos).sub(g.ship.absPos).normalize().applyQuaternion(inv);
-      const bk = new V().copy(ts).multiplyScalar(0.6).add(tp).normalize().negate();
-      const a = new V().crossVectors(bk, new V(0, 1, 0)).normalize();
-      const up = new V().crossVectors(a, bk).normalize();
-      const d = bk.clone().applyQuaternion(new Q().setFromAxisAngle(up, 0.30))
-        .applyQuaternion(new Q().setFromAxisAngle(a, -0.12));
-      g.inspect({ dist: 1.0, az: Math.atan2(d.x, d.z) * 180 / Math.PI,
-        el: Math.asin(Math.max(-1, Math.min(1, d.y))) * 180 / Math.PI, fov: 38 });
-      // turn to port: the star walks behind the hull and out the other side
-      if (i > 10) K.mouse(-1.1, 0.0);
-      if (i > 40 && i < 160) K.hold('thrUp');
+      if (i > 5 && i < 215) K.walk();
+      const up = 0.04 + 0.20 * K.env(150, 400, 40);
+      K.lookTo(0.0 + Math.sin(i * 0.03) * 0.10, up, 0.08);
     `,
   },
 ];
+
+/* ---- the reel: the new build on its own ------------------------------ */
+const SEAT_UP = `
+      const st = g.interior.stations.find((x) => x.id === 'seat');
+      g.player.pos.set(st.pos.x + 0.05, 0, st.pos.z + 0.55); g.player.yaw = 0.0; g.player.pitch = -0.05;
+      window.__step(); g.interact();
+      for (let k = 0; k < 60; k++) window.__step();`;
+const REEL = [
+  {
+    name: 'r1-habitat', secs: 8,
+    setup: `
+      g.director.stop(); g.setLayer('hud', false);
+      g.mode = 'walk'; g.player.mode = 'walk';
+      g.pose({ kind: 'terran', dist: 1.35, phase: 50, elev: 8 });
+      DECK_AIM(g);
+      g.player.pos.set(-1.28, 0, 6.20); g.player.yaw = 0.0; g.player.pitch = -0.04;
+    `,
+    drive: `
+      if (i > 4 && i < 46) { K.walk(); K.lookTo(0.05, -0.04); }
+      if (i >= 50 && i < 100) K.lookTo(-0.85, -0.10, 0.10);      // across to the port
+      if (i >= 104 && i < 150) K.lookTo(0.35, 0.22, 0.10);       // up the ducts
+      if (i >= 152 && i < 180) K.lookTo(0.0, -0.04, 0.11);
+      if (i >= 180 && i < 206) { K.walk(); K.lookTo(0.0, -0.04, 0.12, 18, 0.5); }
+      if (i >= 210) K.lookTo(-0.44, -0.02, 0.09);
+    `,
+  },
+  {
+    name: 'r2-seat', secs: 10,
+    setup: `
+      g.director.stop(); g.setLayer('hud', false);
+      g.mode = 'walk'; g.player.mode = 'walk';
+      g.pose({ kind: 'terran', dist: 1.5, phase: 55, elev: 8 });
+      DECK_AIM(g, 0.12);
+      g.player.pos.set(0.0, 0, -1.2); g.player.yaw = -0.10; g.player.pitch = 0.0;
+    `,
+    drive: `
+      if (i > 5 && i < 58) { K.walk(); K.lookTo(-0.10 + Math.sin(i * 0.05) * 0.12, 0.02); }
+      if (i >= 60 && i < 96) K.lookTo(0.55, 0.28, 0.10);         // the overhead panel
+      if (i >= 100 && i < 126) K.lookTo(-0.45, -0.16, 0.12);     // the seat
+      if (K.at(127)) K.tap('KeyE');
+      if (i > 200 && i < 300) K.hold('thrUp');
+      K.stick(2.6 * K.env(210, 300, 20), 0.8 * K.env(230, 290, 20), i > 190 ? 1 : 0);
+    `,
+  },
+  {
+    name: 'r3-helm', secs: 9,
+    setup: `
+      g.director.stop(); g.setLayer('hud', false);
+      g.mode = 'walk'; g.player.mode = 'walk';
+      g.pose({ kind: 'terran', dist: 1.6, phase: 55, elev: 8 });
+      DECK_AIM(g, 0.10);${SEAT_UP}
+    `,
+    drive: `
+      if (i > 5) K.hold('thrUp');
+      if (i > 120 && i < 200) K.hold('boost');
+      K.stick(-3.0 * K.env(20, 120, 20), 1.4 * K.env(60, 140, 20));
+      K.stick(2.6 * K.env(150, 250, 20), -0.8 * K.env(170, 240, 20));
+    `,
+  },
+  {
+    name: 'r4-chase', secs: 10,
+    /* V switches to the chase view, then a dive and a roll toward the world. */
+    setup: `
+      g.director.stop(); g.setLayer('hud', false);
+      g.mode = 'walk'; g.player.mode = 'walk';
+      g.pose({ kind: 'terran', dist: 2.2, phase: 70, elev: 8 });
+      DECK_AIM(g, 0.10);${SEAT_UP}
+    `,
+    drive: `
+      if (K.at(12)) K.tap('KeyV');
+      if (i > 20) K.hold('thrUp');
+      if (i > 60 && i < 190) K.hold('rollL');
+      if (i > 180 && i < 260) K.hold('boost');
+      K.stick(3.8 * K.env(40, 200, 24), 1.3 * K.env(90, 220, 24));
+      K.stick(-1.5 * K.env(230, 300, 20), -0.7 * K.env(240, 300, 20));
+    `,
+  },
+  {
+    name: 'r5-descent', secs: 14,
+    /* L: the descent, as the game plays it. */
+    setup: `
+      g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
+      g.mode = 'exterior';
+      g.pose({ kind: 'terran', dist: 1.5, phase: 70, elev: 8 });
+    `,
+    drive: `
+      if (K.at(6)) K.tap('KeyL');
+    `,
+  },
+  {
+    name: 'r6-walk', secs: 10,
+    /* Out of the ship and across open grass toward the monolith on the ridge. */
+    setup: `
+      g.director.stop(); g.setLayer('hud', false);
+      g.mode = 'exterior';
+      g.pose({ kind: 'terran', dist: 1.6, phase: 70, elev: 8 });
+      await g.land(g.target, { now: true }); g.director.stop();
+      g.setSunElevation(0.26);
+      const T = g.landed.t;
+      Object.defineProperty(g.landed, 't', { get: () => T, set: () => {}, configurable: true });
+      g.disembark();
+      g.player.pos.set(71.9, 0, -151.4); g.player.yaw = -0.443; g.player.pitch = 0.0;
+    `,
+    drive: `
+      if (i > 4 && i < 290) K.walk();
+      let Y = -0.443 + Math.sin(i * 0.025) * 0.10, P = 0.02;
+      if (i > 110 && i < 170) { Y += 0.30; P = 0.22; }            // a glance up and left
+      if (i > 220) { P = 0.10; }
+      K.lookTo(Y, P, 0.08);
+    `,
+  },
+];
+
+REEL.forEach((r) => { r.hud = true; r.setup = r.setup.replace("g.setLayer('hud', false);", "g.setLayer('hud', true);"); });
+const ALL = [...SHOTS, ...REEL];
 
 /* trace: play a shot's drive without recording and print where the player
    actually is every half second. A walk that is blocked by a crate shows up
@@ -235,10 +307,11 @@ async function trace() {
   await page.waitForFunction(() => { const b = document.getElementById('bootStart'); return b && !b.hidden; }, null, { timeout: 240000 });
   await page.evaluate(() => document.getElementById('bootStart').click());
   await page.waitForTimeout(800);
+  await INSTALL(page);
   await page.evaluate(() => { for (let i = 0; i < 240; i++) window.__step(); });
-  for (const shot of SHOTS) {
+  for (const shot of ALL) {
     if (ONLY && !shot.name.includes(ONLY)) continue;
-    await page.evaluate(new Function('g', `const DECK_AIM = ${DECK_AIM}; return (async () => {${shot.setup}})()`),
+    await page.evaluate(new Function('g', `const DECK_AIM = ${DECK_AIM}; return (async () => {${PRE}${shot.setup}})()`),
       await page.evaluateHandle(() => window.__game));
     await page.evaluate(() => { for (let i = 0; i < 90; i++) window.__step(); });
     const n = Math.round(shot.secs * FPS);
@@ -249,16 +322,31 @@ async function trace() {
         inp.keys.clear();
         const K = { hold: (a) => inp.keys.add(a), tap: (c) => inp.pressed.add('code:' + c),
           mouse: (dx, dy) => { inp._mdx += dx; inp._mdy += dy; } };
+        window.__installHand(g, i, n, K);
         new Function('g', 'i', 'n', 'K', src)(g, i, n, K);
         window.__step();
-        const p = g.player.pos;
-        return `t=${(i / 30).toFixed(1)} pos=(${p.x.toFixed(2)}, ${p.z.toFixed(2)}) yaw=${g.player.yaw.toFixed(2)} pitch=${g.player.pitch.toFixed(2)} mode=${g.player.mode} keys=${[...inp.keys].join('+')}`;
+        const p = g.player.pos, sh = g.ship;
+        return `t=${(i / 30).toFixed(1)} pos=(${p.x.toFixed(2)}, ${p.z.toFixed(2)}) yaw=${g.player.yaw.toFixed(2)} pitch=${g.player.pitch.toFixed(2)} `
+          + `p=${g.player.mode} g=${g.mode}${g.transition ? '/' + g.transition.kind : ''}${g.landed ? '/landed' : ''}${g.director.active ? '/dir' : ''} `
+          + `thr=${sh.throttle.toFixed(2)} v=${sh.vel.length().toExponential(1)} keys=${[...inp.keys].join('+')}`;
       }, [shot.drive, i, n]);
       if (i % 15 === 0) console.log('  ' + row);
     }
   }
   await browser.close();
 }
+
+/* Before every shot: whatever the previous one left behind is undone. A
+   landed shot pins landed.t with a defineProperty and leaves the ship down;
+   a pose() on a landed ship does nothing, so the next six clips shot the
+   ground. */
+const PRE = `
+  g.director.stop(); g.inspect({ off: true });
+  if (g.landed) { try { delete g.landed.t; } catch (e) {} await g.liftOff({ now: true }); g.director.stop(); }
+  for (let k = 0; k < 30; k++) window.__step();
+`;
+
+const INSTALL = (page) => page.evaluate((src) => { window.__installHand = eval(src); }, HAND);
 
 async function record() {
   const browser = await chromium.launch({
@@ -276,17 +364,24 @@ async function record() {
   }, null, { timeout: 240000 });
   await page.evaluate(() => document.getElementById('bootStart').click());
   await page.waitForTimeout(800);
+  await INSTALL(page);
   await page.evaluate(() => {
     const hud = document.getElementById('hud'); if (hud) hud.style.display = 'none';
     // the director's title card lives outside #hud and pose() at a new system plays an arrival
-    const st = document.createElement('style'); st.textContent = '#cine{display:none!important}'; document.head.appendChild(st);
+    const st = document.createElement('style'); st.id = 'cinehide'; st.textContent = '#cine{display:none!important}'; document.head.appendChild(st);
     for (let i = 0; i < 240; i++) window.__step();
   });
-  for (const shot of SHOTS) {
+  for (const shot of ALL) {
     if (ONLY && !shot.name.includes(ONLY)) continue;
     const seg = `${OUT}/${TAG}-${shot.name}.mp4`;
+    // the comparisons hide the HUD and the title card (two different HUDs
+    // would be the loudest thing in a wipe); the reel is the game as played
+    await page.evaluate((hud) => {
+      const h = document.getElementById('hud'); if (h) h.style.display = hud ? '' : 'none';
+      const c = document.getElementById('cinehide'); if (c) c.disabled = !!hud;
+    }, !!shot.hud);
     await page.evaluate(
-      new Function('g', `const DECK_AIM = ${DECK_AIM}; return (async () => {${shot.setup}})()`),
+      new Function('g', `const DECK_AIM = ${DECK_AIM}; return (async () => {${PRE}${shot.setup}})()`),
       await page.evaluateHandle(() => window.__game));
     // let the set-up settle: exposure, placement, any staged transition
     await page.evaluate(() => { for (let i = 0; i < 90; i++) window.__step(); });
@@ -307,6 +402,7 @@ async function record() {
           tap: (code) => inp.pressed.add('code:' + code),
           mouse: (dx, dy) => { inp._mdx += dx; inp._mdy += dy; },
         };
+        window.__installHand(g, i, n, K);
         // eslint-disable-next-line no-new-func
         new Function('g', 'i', 'n', 'K', src)(g, i, n, K);
         window.__step();
@@ -322,47 +418,88 @@ async function record() {
 }
 
 function compose() {
-  /* Labels as images: this ffmpeg has no drawtext (no freetype), so the two
-     captions are rendered once with Pillow and overlaid as PNGs. */
-  const mk = (text, file) => execFileSync('python3', ['-c', `
+  /* Labels as images: this ffmpeg has no drawtext (no freetype), so the
+     captions are rendered once with Pillow and overlaid as PNGs. One place
+     for every shot: FABLE top-left, OPUS top-right, at 5% of frame height. */
+  const mk = (text, file, px = Math.round(H * 0.05)) => execFileSync('python3', ['-c', `
 from PIL import Image, ImageDraw, ImageFont
-f = ImageFont.truetype('/System/Library/Fonts/Menlo.ttc', ${Math.round(H * 0.028)})
+f = ImageFont.truetype('/System/Library/Fonts/Menlo.ttc', ${px})
 t = ${JSON.stringify(text)}
-pad = ${Math.round(H * 0.014)}
-w, h = f.getbbox(t)[2] + pad * 2, f.getbbox(t)[3] + pad * 2
-im = Image.new('RGBA', (w, h), (0, 0, 0, 120))
-ImageDraw.Draw(im).text((pad, pad // 2), t, font=f, fill=(255, 255, 255, 225))
+pad = ${Math.round(H * 0.018)}
+bb = f.getbbox(t)
+w, h = bb[2] + pad * 2, bb[3] + pad * 2
+im = Image.new('RGBA', (w, h), (0, 0, 0, 150))
+ImageDraw.Draw(im).text((pad, pad // 2), t, font=f, fill=(255, 255, 255, 235))
 im.save(${JSON.stringify(file)})`]);
-  const la = `${OUT}/label-old.png`, lb = `${OUT}/label-new.png`;
+  const la = `${OUT}/label-old.png`, lb = `${OUT}/label-new.png`, lr = `${OUT}/label-reel.png`;
   mk('OPUS 5  ·  BEFORE', la);
   mk('FABLE 5.1  ·  AFTER', lb);
-  const m = Math.round(W * 0.03), my = Math.round(H * 0.07);
+  mk('FABLE 5.1  ·  GAMEPLAY', lr, Math.round(H * 0.036));
+  const m = Math.round(W * 0.025), my = Math.round(H * 0.045);
+  const dur = (f) => +execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f]).toString();
+  const enc = ['-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p'];
+
+  // ---- the comparisons
   const parts = [];
   for (const shot of SHOTS) {
     if (ONLY && !shot.name.includes(ONLY)) continue;
     const a = `${OUT}/old-${shot.name}.mp4`, b = `${OUT}/new-${shot.name}.mp4`;
     if (!fs.existsSync(a) || !fs.existsSync(b)) { console.log('missing', shot.name); continue; }
     const out = `${OUT}/cmp-${shot.name}.mp4`;
-    const hold = 0.8, dur = 1.4;
-    /* The wipe: the new frame slides in from the left over dur seconds while
-       both keep playing (an upscaler-demo wipe: fast, early, then the new
-       build plays out), a caption in each half and a line riding the edge. */
-    const pre = shot.flip ? '[0:v]hflip[f0];[1:v]hflip[f1];' : '[0:v]null[f0];[1:v]null[f1];';
-    const fc = pre +
-      `[f0][2:v]overlay=W-w-${m}:H-h-${my}[a];` +
-      `[f1][3:v]overlay=${m}:H-h-${my}[b];` +
-      `[a][b]xfade=transition=wiperight:duration=${dur.toFixed(2)}:offset=${hold.toFixed(2)}[x];` +
+    const hold = 0.8, wipe = 1.4;
+    /* The wipe: the new frame slides in from the left over wipe seconds while
+       both keep playing (fast, early, then the new build plays out), a
+       caption in each top corner and a line riding the edge. */
+    const fc =
+      `[0:v][2:v]overlay=W-w-${m}:${my}[a];` +
+      `[1:v][3:v]overlay=${m}:${my}[b];` +
+      `[a][b]xfade=transition=wiperight:duration=${wipe.toFixed(2)}:offset=${hold.toFixed(2)}[x];` +
       `color=c=white@0.9:s=4x${H}:d=${shot.secs}[ln];` +
-      `[x][ln]overlay=x='if(between(t,${hold},${(hold + dur).toFixed(2)}), W*(t-${hold})/${dur.toFixed(2)}, -10)':y=0[v]`;
+      `[x][ln]overlay=x='if(between(t,${hold},${(hold + wipe).toFixed(2)}), W*(t-${hold})/${wipe.toFixed(2)}, -10)':y=0[v]`;
     execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', a, '-i', b,
       '-loop', '1', '-t', String(shot.secs), '-i', la, '-loop', '1', '-t', String(shot.secs), '-i', lb,
-      '-filter_complex', fc, '-map', '[v]', '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', out]);
+      '-filter_complex', fc, '-map', '[v]', ...enc, out]);
     parts.push(out);
     console.log('composed', shot.name);
   }
-  fs.writeFileSync(`${OUT}/list.txt`, parts.map((p) => `file '${p.replace(OUT + '/', '')}'`).join('\n'));
-  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0',
-    '-i', `${OUT}/list.txt`, '-c', 'copy', `${OUT}/montage.mp4`]);
+
+  // ---- the reel: the new build, labelled, dissolved together
+  const reel = [];
+  for (const shot of REEL) {
+    if (ONLY && !shot.name.includes(ONLY)) continue;
+    const b = `${OUT}/new-${shot.name}.mp4`;
+    if (!fs.existsSync(b)) { console.log('missing', shot.name); continue; }
+    const out = `${OUT}/reel-${shot.name}.mp4`;
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', b,
+      '-loop', '1', '-t', String(shot.secs), '-i', lr,
+      '-filter_complex', `[0:v][1:v]overlay=${m}:${my}[v]`, '-map', '[v]', ...enc, out]);
+    reel.push(out);
+    console.log('labelled', shot.name);
+  }
+  /* One xfade chain: each clip dissolves into the next over 0.5 s. Offsets
+     accumulate along the chain, minus the overlap each dissolve consumes. */
+  const chain = (files, out, xd = 0.5) => {
+    if (files.length === 1) { fs.copyFileSync(files[0], out); return; }
+    const ins = files.flatMap((f) => ['-i', f]);
+    let fc = '', prev = '0:v', off = 0;
+    for (let k = 1; k < files.length; k++) {
+      off += dur(files[k - 1]) - xd;
+      const tag = k === files.length - 1 ? 'v' : `x${k}`;
+      fc += `[${prev}][${k}:v]xfade=transition=fade:duration=${xd}:offset=${off.toFixed(3)}[${tag}];`;
+      prev = tag;
+    }
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...ins,
+      '-filter_complex', fc.replace(/;$/, ''), '-map', '[v]', ...enc, out]);
+  };
+  const cmpAll = `${OUT}/cmp-all.mp4`, reelAll = `${OUT}/reel-all.mp4`;
+  if (parts.length) {
+    fs.writeFileSync(`${OUT}/list.txt`, parts.map((p) => `file '${p.replace(OUT + '/', '')}'`).join('\n'));
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0',
+      '-i', `${OUT}/list.txt`, '-c', 'copy', cmpAll]);
+  }
+  if (reel.length) chain(reel, reelAll, 0.5);
+  const final = [cmpAll, reelAll].filter((f) => fs.existsSync(f) && ((f === cmpAll && parts.length) || (f === reelAll && reel.length)));
+  chain(final, `${OUT}/montage.mp4`, 0.8);
   console.log(`${OUT}/montage.mp4`);
 }
 
