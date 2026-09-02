@@ -100,11 +100,14 @@ const SHOTS = [
        down the port lane past the lockers and the table, stop short of the
        corridor, look right across the habitat and back ahead to the deck. */
     drive: `
-      if (i > 6 && i < 92) K.hold('thrUp');                       // 5 m to z 1.3
-      if (i > 6 && i < 92) K.mouse(Math.sin(i * 0.11) * 0.5, Math.cos(i * 0.08) * 0.3);
-      if (i >= 100 && i < 150) K.mouse(7.5, 0.4);      // right, across the habitat
-      if (i >= 160 && i < 205) K.mouse(-5.0, -0.4);    // back toward the bow
-      if (i >= 205 && i < 260) K.mouse(-0.6, -0.15);
+      if (i > 6 && i < 50) K.hold('thrUp');                       // 2.5 m to z 3.9
+      if (i >= 58 && i < 110) K.mouse(6.2, 0.4);       // right, across the habitat
+      if (i >= 122 && i < 174) K.mouse(-6.2, -0.4);    // and back to dead ahead
+      if (i >= 182 && i < 206) K.hold('thrUp');        // on down the lane to z 2.3
+      if (i >= 182 && i < 206) K.mouse(Math.sin(i * 0.11) * 0.5, 0.0);
+      // the bulkhead face is dead ahead from the lane; the corridor opening
+      // and the deck beyond it are to the right of it
+      if (i >= 212 && i < 250) K.mouse(4.2, -0.3);
     `,
   },
   {
@@ -150,9 +153,9 @@ const SHOTS = [
       g.player.pos.set(2.0, 0, 78); g.player.yaw = 0.0; g.player.pitch = 0.04;
     `,
     drive: `
-      if (i > 5) K.hold('thrUp');
-      if (i > 5) K.mouse(Math.sin(i * 0.05) * 1.2, Math.cos(i * 0.06) * 0.4);
-      if (i > 150) K.mouse(0.0, -0.9);   // eyes up as the hull fills the frame
+      if (i > 5 && i < 215) K.hold('thrUp');           // stop short of the tree at z 64
+      if (i > 5 && i < 215) K.mouse(Math.sin(i * 0.05) * 1.2, Math.cos(i * 0.06) * 0.4);
+      if (i > 150 && i < 230) K.mouse(0.0, -0.9);   // eyes up as the hull fills the frame
     `,
   },
   {
