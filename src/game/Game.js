@@ -7,6 +7,7 @@ import { generateGalaxy, generateSystem, mulberry32 } from '../world/generate.js
 import { Planet } from '../world/Planet.js';
 import { Star } from '../world/Star.js';
 import { Dust } from '../world/Dust.js';
+import { SpaceParticles } from '../world/Particles.js';
 import { CabinDust } from '../ship/CabinDust.js';
 import { FoldTunnel } from '../gfx/FoldTunnel.js';
 import { LOGD_V_PARS, LOGD_V, LOGD_F_PARS, LOGD_F } from '../gfx/glsl/noise.js';
@@ -340,6 +341,10 @@ export class Game {
 
     this.dust = new Dust(this.quality === 'low' ? 900 : 2400, 6.0);
     this.scene.add(this.dust.object);
+    // matter near the hull: RCS puffs, drive embers, vented frost, debris
+    this.particles = new SpaceParticles(this.ship, this.quality);
+    this.ship.object.add(this.particles.local);
+    this.scene.add(this.particles.world);
 
     this.foldTunnel = new FoldTunnel();
     this.scene.add(this.foldTunnel.object);
@@ -2118,6 +2123,9 @@ export class Game {
       pixelScale: 2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) * 0.5) / this.engine.height,
     });
 
+    // matter near the hull, driven by the same commands the flight model saw
+    this.particles.setVisible(!this.landed);
+    this.particles.update(dt, this.lastControl, this.time, ship.absPos);
     // dust — thins out in fold, tints toward the local star
     this.dust.object.position.set(0, 0, 0);
     this.dust.update(ship.absPos, ship.vel, dt, {
@@ -3584,6 +3592,7 @@ export class Game {
     if (name === 'stars') this.starField.visible = on;
     if (name === 'star') this.star.group.visible = on;
     if (name === 'dust') this.dust.object.visible = on;
+    if (name === 'fx') this.particles.setVisible(on);
     if (name === 'tunnel') this.foldTunnel.object.visible = on;
     if (name === 'glow') this.glowLight.visible = on;
     if (name === 'bg') this.scene.background = on ? this.nebula.texture : null;

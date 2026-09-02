@@ -46,7 +46,7 @@ function rndDir(rnd, v) {
  * rather than low-poly art. Chips skip the weld on purpose — a shard *should*
  * be all flats.
  */
-function rockGeometry(seed, o = {}) {
+export function rockGeometry(seed, o = {}) {
   const detail = o.detail ?? 2;
   const rnd = mulberry32(seed);
   const g = mergeVertices(new THREE.IcosahedronGeometry(1, detail), 1e-4);
@@ -398,7 +398,7 @@ const RK_RIM = /* glsl */`
   }
 `;
 
-function rockMaterial(tint) {
+export function rockMaterial(tint) {
   const m = new THREE.MeshStandardMaterial({
     color: tint, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.85,
   });
@@ -519,16 +519,25 @@ export class AsteroidField {
     // Three size classes. The counts are a pyramid because that is what a
     // collisional population looks like — and because the mid-ground is what
     // was missing.
+    /* Four size classes now. The mountains are new: a belt shot in any film
+       has one body in it that is not a rock but a *place* — kilometres
+       across, close enough to fill a third of the frame, slow. Without one
+       the eye has no witness for the scale of the rest, and eighty boulders
+       in a 22 km shell read as a dozen grey lumps. Two or three, far out, so
+       one is usually in frame and never in the way. */
     const pools = [
+      { name: 'mountain', geos: 2, detail: hi ? 5 : 3, flat: false, cls: 1.0,
+        n: low ? 2 : 3, sMin: 4.5, sMax: 11.0, pow: 1.4,
+        radius: 60, cuts: 3, cutMin: 0.88, cutSpan: 0.16, craters: 7, swarm: 0 },
       { name: 'boulder', geos: 3, detail: hi ? 4 : 2, flat: false, cls: 1.0,
-        n: low ? 34 : med ? 58 : 84, sMin: 0.40, sMax: 1.85, pow: 2.0,
-        radius: 22, cuts: 3, cutMin: 0.86, cutSpan: 0.20, craters: 5, swarm: 0 },
+        n: low ? 40 : med ? 72 : 120, sMin: 0.40, sMax: 1.85, pow: 2.0,
+        radius: 20, cuts: 3, cutMin: 0.86, cutSpan: 0.20, craters: 5, swarm: 0 },
       { name: 'rock', geos: 2, detail: 2, flat: false, cls: 0.5,
-        n: low ? 110 : med ? 200 : 320, sMin: 0.085, sMax: 0.45, pow: 1.7,
-        radius: 22, cuts: 4, cutMin: 0.70, cutSpan: 0.28, craters: 3, swarm: 0.35 },
+        n: low ? 130 : med ? 260 : 440, sMin: 0.085, sMax: 0.45, pow: 1.7,
+        radius: 20, cuts: 4, cutMin: 0.70, cutSpan: 0.28, craters: 3, swarm: 0.35 },
       { name: 'chip', geos: 3, detail: 1, flat: true, cls: 0.0,
-        n: low ? 300 : med ? 700 : 1350, sMin: 0.010, sMax: 0.105, pow: 1.5,
-        radius: 34, cuts: 7, cutMin: 0.46, cutSpan: 0.34, craters: 0, swarm: 0.72 },
+        n: low ? 300 : med ? 700 : 1500, sMin: 0.010, sMax: 0.105, pow: 1.5,
+        radius: 30, cuts: 7, cutMin: 0.46, cutSpan: 0.34, craters: 0, swarm: 0.72 },
     ];
 
     this.geos = [];
@@ -625,13 +634,19 @@ export class AsteroidField {
       // wide and nearly transparent and are what makes the space between the
       // rocks stop being vacuum. Without them a mote field is a lattice of
       // dots that reads as sensor noise.
+      /* Rebalanced toward the puffs. At a quarter puffs and grains at 0.26-1.1
+         the field read, at Retina, as a spray of warm confetti around the
+         ship — the count of hard points is what the eye takes in, and it took
+         them in as an artefact. Half the population is now wide soft puffs,
+         twice as bright, and the grains are dimmed to a third: what is left
+         between the rocks reads as *lit dust*, a medium, not a second sky. */
       const r = rnd();
-      if (rnd() < 0.26) {
-        mv[i * 2] = 0.30 + r * r * 1.5;
-        mv[i * 2 + 1] = 0.020 + r * 0.040;
+      if (rnd() < 0.48) {
+        mv[i * 2] = 0.40 + r * r * 3.0;
+        mv[i * 2 + 1] = 0.060 + r * 0.120;
       } else {
         mv[i * 2] = 0.009 + r * r * 0.055;
-        mv[i * 2 + 1] = 0.26 + r * 0.85;
+        mv[i * 2 + 1] = 0.04 + r * 0.14;
       }
     }
     const geo = new THREE.BufferGeometry();

@@ -65,7 +65,10 @@ void main(){
   float bandCore = exp(-x*x*90.0/bulge);
   float bandWide = exp(-x*x*14.0/bulge);
   float rag = fbm(d*2.6 + uSeed*3.3, 4)*0.5 + 0.5;
-  float band = (bandCore*0.85 + bandWide*0.55)*mix(0.35, 1.0, rag)*(0.6 + 0.8*bulge);
+  /* Hotter core, darker rift. The band read as a faint smear: at a glance a
+     galaxy seen edge-on is a bright ridge with a black lane cut through it,
+     and the contrast between those two is what the eye keys on. */
+  float band = (bandCore*1.25 + bandWide*0.55)*mix(0.30, 1.0, rag)*(0.6 + 0.9*bulge);
 
   /* ---- dark absorption ----------------------------------------------------
      Two scales: the great rift along the plane, and clumpy molecular dust
@@ -73,7 +76,7 @@ void main(){
   float rift = exp(-pow(x*9.0 + (fbm(d*1.8 + 5.0, 3))*0.9, 2.0)*2.2);
   float dustF = fbm(warp3(p*2.2 - 9.0, 0.5, 3)*1.3, 5)*0.5 + 0.5;
   float dust = smoothstep(0.36, 0.86, dustF);
-  float absorb = clamp(rift*0.85*bandWide + dust*0.70*mix(0.15, 1.0, bandWide), 0.0, 0.92);
+  float absorb = clamp(rift*0.97*bandWide + dust*0.78*mix(0.15, 1.0, bandWide), 0.0, 0.96);
 
   /* ---- emission complexes ------------------------------------------------
      Still isolated — most of any sky is dark — but larger, more of them, and
@@ -140,12 +143,12 @@ void main(){
 
   // ionised cores: tiny, rare, bright enough for bloom to find them
   float core = pow(max(fbm(q*4.2 + 41.0, 4)*0.5 + 0.5, 0.0), 20.0)*region;
-  col += (uColC*0.5 + vec3(0.85, 0.72, 0.58))*core*7.0;
+  col += (uColC*0.5 + vec3(0.85, 0.72, 0.58))*core*11.0;
 
   col *= uDensity;
 
   // the plane's own light: warm toward the core, cold in the arms
-  vec3 planeCol = mix(vec3(0.060, 0.070, 0.105), vec3(0.120, 0.098, 0.078), smoothstep(-0.2, 1.0, toward));
+  vec3 planeCol = mix(vec3(0.060, 0.072, 0.105), vec3(0.105, 0.098, 0.090), smoothstep(-0.2, 1.0, toward));
   col += planeCol*band*1.15;
   // the all-sky wash, tinted cold so the void stays teal-black
   col += vec3(0.0075, 0.0098, 0.0155)*wash*mix(0.55, 1.6, bandWide);
@@ -348,7 +351,11 @@ export function makeStarField(count, seed, radius = 4.0e6) {
     const t = new THREE.Vector3(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1).normalize();
     const along = t.dot(galAxis);
     t.addScaledVector(galAxis, -along * (0.80 + rnd() * 0.18)).normalize();
-    clusterAt.push({ dir: t, spread: 0.030 + rnd() * 0.075, n: 0 });
+    /* Looser than they were. At 0.03-0.075 rad a cluster of a hundred stars
+       sat inside three degrees and at Retina drew as a splash of hot pixels
+       the eye read as an artefact, not a Pleiades. Twice the spread and half
+       the membership: still a knot, no longer a spill. */
+    clusterAt.push({ dir: t, spread: 0.060 + rnd() * 0.12, n: 0 });
   }
 
   for (let i = 0; i < count; i++) {
@@ -362,7 +369,7 @@ export function makeStarField(count, seed, radius = 4.0e6) {
 
     tmp.set(x, y, z);
     const roll = rnd();
-    if (roll < 0.12) {
+    if (roll < 0.065) {
       // in a cluster: jitter a small angle off its centre
       const cl = clusterAt[Math.floor(rnd() * CLUSTERS)];
       cl.n++;
