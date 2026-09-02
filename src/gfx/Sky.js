@@ -68,7 +68,11 @@ void main(){
   /* Hotter core, darker rift. The band read as a faint smear: at a glance a
      galaxy seen edge-on is a bright ridge with a black lane cut through it,
      and the contrast between those two is what the eye keys on. */
-  float band = (bandCore*1.25 + bandWide*0.55)*mix(0.30, 1.0, rag)*(0.6 + 0.9*bulge);
+  /* ...but well below a sunlit hull. At 1.25 a chase frame facing the plane
+     came back with the band as a bank of white cumulus behind the ship: the
+     exposure keys on the hull, and the band was within a stop of it. A
+     galaxy is a faint ridge behind a lit object, so it sits at a quarter. */
+  float band = (bandCore*0.62 + bandWide*0.30)*mix(0.30, 1.0, rag)*(0.6 + 0.9*bulge);
 
   /* ---- dark absorption ----------------------------------------------------
      Two scales: the great rift along the plane, and clumpy molecular dust
@@ -149,7 +153,7 @@ void main(){
 
   // the plane's own light: warm toward the core, cold in the arms
   vec3 planeCol = mix(vec3(0.060, 0.072, 0.105), vec3(0.105, 0.098, 0.090), smoothstep(-0.2, 1.0, toward));
-  col += planeCol*band*1.15;
+  col += planeCol*band*0.70;
   // the all-sky wash, tinted cold so the void stays teal-black
   col += vec3(0.0075, 0.0098, 0.0155)*wash*mix(0.55, 1.6, bandWide);
   // unresolved stars, slightly warm in the bulge
