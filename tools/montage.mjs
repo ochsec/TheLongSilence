@@ -185,8 +185,27 @@ const SHOTS = [
       const tp = new V().copy(g.target.absPos).sub(g.ship.absPos).normalize();
       const f = new V().copy(ts).multiplyScalar(0.55).add(tp).normalize();
       g.ship.quat.setFromUnitVectors(new V(0, 0, -1), f);
+      // close on the port flank, a little below and behind: the hull is a
+      // silhouette full of equipment against the star and the crescent
+      g.inspect({ dist: 1.0, az: 150, el: -8, fov: 38 });
     `,
+    /* The camera is derived every frame from where the star and the crescent
+       actually are in hull space: behind the ship on the line toward them,
+       swung to one side so the disc clears the silhouette, close enough that
+       the hull's equipment reads against it. The ship yaws under real input
+       meanwhile, so the star slides across behind the hull. */
     drive: `
+      const V = g.ship.absPos.constructor, Q = g.ship.quat.constructor;
+      const inv = new Q().copy(g.ship.quat).invert();
+      const ts = new V().copy(g.star.absPos).sub(g.ship.absPos).normalize().applyQuaternion(inv);
+      const tp = new V().copy(g.target.absPos).sub(g.ship.absPos).normalize().applyQuaternion(inv);
+      const bk = new V().copy(ts).multiplyScalar(0.6).add(tp).normalize().negate();
+      const a = new V().crossVectors(bk, new V(0, 1, 0)).normalize();
+      const up = new V().crossVectors(a, bk).normalize();
+      const d = bk.clone().applyQuaternion(new Q().setFromAxisAngle(up, 0.30))
+        .applyQuaternion(new Q().setFromAxisAngle(a, -0.12));
+      g.inspect({ dist: 1.0, az: Math.atan2(d.x, d.z) * 180 / Math.PI,
+        el: Math.asin(Math.max(-1, Math.min(1, d.y))) * 180 / Math.PI, fov: 38 });
       // turn to port: the star walks behind the hull and out the other side
       if (i > 10) K.mouse(-1.1, 0.0);
       if (i > 40 && i < 160) K.hold('thrUp');
