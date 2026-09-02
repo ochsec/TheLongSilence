@@ -12,7 +12,7 @@ import { LOGD_V_PARS, LOGD_V, LOGD_F_PARS, LOGD_F } from '../gfx/glsl/noise.js';
 import { AsteroidField } from '../world/Asteroids.js';
 import { Fleet } from '../world/Fleet.js';
 import { buildStation } from '../world/Station.js';
-import { Surface } from '../world/Surface.js';
+import { Surface, preloadMaterials, MAT_SETS } from '../world/Surface.js';
 import { buildResonator, buildDerelict, buildWreck, buildBeacon } from '../world/Structures.js';
 import { Ship } from '../ship/Ship.js';
 import { HULL_LIGHT } from '../gfx/greeble.js';
@@ -1060,6 +1060,9 @@ export class Game {
     this.cancelAutopilot();
     if (this.ship.foldMode) this.toggleFold(false);
     const site = this._pickSite(b, new THREE.Vector3());
+    // The ground's material images decode off the main thread; start them now
+    // so the six-second descent covers the fetch and the surface arrives dressed.
+    if (b.spec) preloadMaterials(MAT_SETS[b.spec.type] || MAT_SETS.terran);
 
     this.transition = {
       kind: 'land', body: b, site, t: 0, flared: false, hideHull: false,
@@ -1686,6 +1689,14 @@ export class Game {
        the hull *and the shadow it throws*, which at a low sun reaches a long
        way past the hull itself. */
     this.fitGroundShadow(sunLocal);
+
+    /* Placement for everything standing on the ground, for this frame's
+       camera and sun — see Surface.updatePlacement. The camera was posed by
+       updateCamera just above, so its matrices are brought current here
+       rather than waiting for the render to do it. */
+    this.camera.updateWorldMatrix(true, false);
+    this.camera.matrixWorldInverse.copy(this.camera.matrixWorld).invert();
+    this.surface.updatePlacement(this.renderer, this.camera);
 
     /* Airmass extinction on the key.
        The terrain and the sky are custom shaders and dim themselves as the sun
