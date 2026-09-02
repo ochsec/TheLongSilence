@@ -150,14 +150,14 @@ const SHOTS = [
       g.director.stop(); g.setLayer('hud', false);${VISTA_UP}
       // chosen by reading the placed rocks back from the placement textures
       // and scoring 16 m lines toward the monolith: 3.3 m clear of anything
-      // over 1.2 m across (probe in the session log; the ridge's old line
-      // ran through two boulders)
-      g.player.pos.set(93.9, 0, -179.4); g.player.yaw = 0.035; g.player.pitch = 0.02;
+      // over 0.8 m across and every tree at 2.6 m (the ridge's old line ran
+      // through two boulders, the next one through a shrub)
+      g.player.pos.set(89.9, 0, -191.4); g.player.yaw = 0.037; g.player.pitch = 0.02;
     `,
     drive: `
       // still through the wipe; then walk
       if (i > 68) K.walk();
-      let Y = 0.035 + (i > 68 ? Math.sin(i * 0.025) * 0.08 : 0), P = 0.03;
+      let Y = 0.037 + (i > 68 ? Math.sin(i * 0.025) * 0.08 : 0), P = 0.03;
       if (i > 170 && i < 230) { Y += 0.30; P = 0.20; }
       if (i > 68) K.lookTo(Y, P, 0.08);
     `,
@@ -259,11 +259,11 @@ const REEL = [
     name: 'r3-walk', secs: 10,
     setup: `
       g.director.stop(); g.setLayer('hud', false);${VISTA_UP}
-      g.player.pos.set(93.9, 0, -179.4); g.player.yaw = 0.035; g.player.pitch = 0.0;
+      g.player.pos.set(89.9, 0, -191.4); g.player.yaw = 0.037; g.player.pitch = 0.0;
     `,
     drive: `
       if (i > 4 && i < 290) K.walk();
-      let Y = 0.035 + Math.sin(i * 0.025) * 0.10, P = 0.02;
+      let Y = 0.037 + Math.sin(i * 0.025) * 0.10, P = 0.02;
       if (i > 110 && i < 170) { Y += 0.30; P = 0.22; }
       if (i > 220) { P = 0.10; }
       K.lookTo(Y, P, 0.08);
