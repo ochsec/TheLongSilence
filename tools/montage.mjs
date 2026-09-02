@@ -483,7 +483,7 @@ im.save(${JSON.stringify(file)})`]);
       if (shot.trimWhite) src = trimWhite(b, `${OUT}/trim-${shot.name}.mp4`);
       execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', src,
         '-loop', '1', '-t', String(shot.secs), '-i', lr,
-        '-filter_complex', `[0:v][1:v]overlay=${m}:${my}[v]`, '-map', '[v]', ...enc, out]);
+        '-filter_complex', `[0:v][1:v]overlay=${m}:${my}:shortest=1[v]`, '-map', '[v]', ...enc, out]);
       parts.push(out);
       console.log('solo', shot.name);
       continue;
@@ -516,7 +516,7 @@ im.save(${JSON.stringify(file)})`]);
     const out = `${OUT}/reel-${shot.name}.mp4`;
     execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', b,
       '-loop', '1', '-t', String(shot.secs), '-i', lr,
-      '-filter_complex', `[0:v][1:v]overlay=${m}:${my}[v]`, '-map', '[v]', ...enc, out]);
+      '-filter_complex', `[0:v][1:v]overlay=${m}:${my}:shortest=1[v]`, '-map', '[v]', ...enc, out]);
     reel.push(out);
     console.log('labelled', shot.name);
   }
