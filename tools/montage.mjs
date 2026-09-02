@@ -95,73 +95,50 @@ const HAND = `(g, i, n, K) => {
   K.drift = drift;
 }`;
 
-/* ---- the comparison shots: old build wiped to new ------------------- */
+/* ---- the comparison shots: old build wiped to new -------------------
+   Order is the argument: a beat in the seat, then the ground inside five
+   seconds, the vista as its own wipe, then the ship and space, then the
+   rest. Each shot may set its own wipe timing (hold, wipe). */
+const VISTA_UP = `
+      g.mode = 'exterior';
+      g.pose({ kind: 'terran', dist: 1.6, phase: 70, elev: 8 });
+      await g.land(g.target, { now: true }); g.director.stop();
+      g.setSunElevation(0.26);
+      const T = g.landed.t;
+      Object.defineProperty(g.landed, 't', { get: () => T, set: () => {}, configurable: true });
+      g.disembark();`;
 const SHOTS = [
   {
-    name: '01-cockpit', secs: 11,
-    /* Walk the corridor onto the deck, look at the seat, sit (E), take the
-       helm and fly: the world crosses the glass as the throttle comes up. */
+    name: '01-seat', secs: 4, hold: 0.4, wipe: 1.0,
+    /* Standing at the seat: E, and the cockpit takes the player. */
     setup: `
       g.director.stop(); g.setLayer('hud', false);
       g.mode = 'walk'; g.player.mode = 'walk';
       g.pose({ kind: 'terran', dist: 1.5, phase: 55, elev: 8 });
       DECK_AIM(g, 0.12);
-      g.player.pos.set(0.0, 0, -1.2); g.player.yaw = -0.10; g.player.pitch = 0.0;
+      g.player.pos.set(0.05, 0, -4.20); g.player.yaw = -0.42; g.player.pitch = -0.14;
     `,
     drive: `
-      if (i > 5 && i < 58) { K.walk(); K.lookTo(-0.10 + Math.sin(i * 0.05) * 0.12, 0.02 + Math.sin(i * 0.08) * 0.03); }
-      if (i >= 58 && i < 86) K.lookTo(-0.45, -0.16, 0.12);      // the seat
-      if (K.at(86)) K.tap('KeyE');                                // sit
-      // at the helm: the mouse is the stick now
-      if (i > 150 && i < 305) K.hold('thrUp');
-      K.stick(6.5 * K.env(150, 270, 20), 1.6 * K.env(180, 250, 20), i > 140 ? 1 : 0);
-      K.stick(-3.5 * K.env(275, 330, 16), -0.8 * K.env(280, 330, 16), i > 140 ? 1 : 0);
+      if (K.at(3)) K.tap('KeyE');
+      K.stick(0.6 * K.env(60, 120, 20), 0.3 * K.env(70, 120, 20), i > 50 ? 1 : 0);
     `,
   },
   {
-    name: '02-habitat', secs: 9,
+    name: '02-vista', secs: 8,
+    /* The ridge: the widest view the ground has, walked toward the monolith. */
     setup: `
-      g.director.stop(); g.setLayer('hud', false);
-      g.mode = 'walk'; g.player.mode = 'walk';
-      g.pose({ kind: 'terran', dist: 1.35, phase: 50, elev: 8 });
-      DECK_AIM(g);
-      g.player.pos.set(-1.28, 0, 6.20); g.player.yaw = 0.0; g.player.pitch = -0.04;
+      g.director.stop(); g.setLayer('hud', false);${VISTA_UP}
+      g.player.pos.set(71.9, 0, -151.4); g.player.yaw = -0.443; g.player.pitch = 0.02;
     `,
-    /* Down the port lane (the only way past the table), stop, look across
-       the habitat, back ahead, on down the lane, end on the corridor. */
     drive: `
-      if (i > 6 && i < 50) { K.walk(); K.lookTo(0.0, -0.04); }
-      if (i >= 56 && i < 112) K.lookTo(-0.78, -0.12, 0.10);
-      if (i >= 120 && i < 176) K.lookTo(0.0, -0.04, 0.10);
-      if (i >= 182 && i < 206) { K.walk(); K.lookTo(0.0, -0.04, 0.12, 18, 0.5); }
-      if (i >= 212) K.lookTo(-0.44, -0.02, 0.09);
+      if (i > 4) K.walk();
+      let Y = -0.443 + Math.sin(i * 0.025) * 0.10, P = 0.03;
+      if (i > 110 && i < 170) { Y += 0.30; P = 0.20; }
+      K.lookTo(Y, P, 0.08);
     `,
   },
   {
-    name: '03-flight', secs: 10,
-    /* Chase view, flown: throttle up, a banking turn across the lit world,
-       ease out, a shallow pull. All of it under one hand. */
-    setup: `
-      g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
-      g.mode = 'exterior';
-      g.pose({ kind: 'terran', dist: 2.4, phase: 60, elev: 6 });
-      // nose on the world, so the chase view flies across it, not away from it
-      const V = g.ship.absPos.constructor;
-      const tp = new V().copy(g.target.absPos).sub(g.ship.absPos).normalize();
-      const M4 = g.camera.matrixWorld.constructor;
-      const f = tp.clone().applyAxisAngle(new V(0, 1, 0), 0.55);   // limb ahead-left
-      g.ship.quat.setFromRotationMatrix(new M4().lookAt(new V(0, 0, 0), f, new V(0, 1, 0)));
-    `,
-    drive: `
-      if (i > 5 && i < 275) K.hold('thrUp');
-      if (i > 40 && i < 150) K.hold('rollR');
-      // bank toward the limb (it sits ahead-left), then ease out and pull
-      K.stick(-3.2 * K.env(30, 190, 24), -0.9 * K.env(110, 210, 20));
-      K.stick(-1.0 * K.env(220, 300, 20), 1.6 * K.env(215, 295, 20));
-    `,
-  },
-  {
-    name: '04-landed', secs: 9,
+    name: '03-landed', secs: 8,
     setup: `
       g.director.stop(); g.setLayer('hud', false);
       g.mode = 'exterior';
@@ -175,21 +152,54 @@ const SHOTS = [
     `,
     drive: `
       if (i > 5 && i < 215) K.walk();
-      const up = 0.04 + 0.20 * K.env(150, 400, 40);
+      const up = 0.04 + 0.20 * K.env(140, 400, 40);
       K.lookTo(0.0 + Math.sin(i * 0.03) * 0.10, up, 0.08);
     `,
   },
-];
-
-/* ---- the reel: the new build on its own ------------------------------ */
-const SEAT_UP = `
-      const st = g.interior.stations.find((x) => x.id === 'seat');
-      g.player.pos.set(st.pos.x + 0.05, 0, st.pos.z + 0.55); g.player.yaw = 0.0; g.player.pitch = -0.05;
-      window.__step(); g.interact();
-      for (let k = 0; k < 60; k++) window.__step();`;
-const REEL = [
   {
-    name: 'r1-habitat', secs: 8,
+    name: '04-flight', secs: 10,
+    /* Chase view, flown: throttle up, a banking turn across the lit world. */
+    setup: `
+      g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
+      g.mode = 'exterior';
+      g.pose({ kind: 'terran', dist: 2.4, phase: 60, elev: 6 });
+      const V = g.ship.absPos.constructor;
+      const tp = new V().copy(g.target.absPos).sub(g.ship.absPos).normalize();
+      const M4 = g.camera.matrixWorld.constructor;
+      const f = tp.clone().applyAxisAngle(new V(0, 1, 0), 0.55);
+      g.ship.quat.setFromRotationMatrix(new M4().lookAt(new V(0, 0, 0), f, new V(0, 1, 0)));
+    `,
+    drive: `
+      if (i > 5 && i < 275) K.hold('thrUp');
+      if (i > 40 && i < 150) K.hold('rollR');
+      K.stick(-3.2 * K.env(30, 190, 24), -0.9 * K.env(110, 210, 20));
+      K.stick(-1.0 * K.env(220, 300, 20), 1.6 * K.env(215, 295, 20));
+    `,
+  },
+  {
+    name: '05-flyby', secs: 8,
+    /* A camera riding just off the sunlit flank while the ship is flown:
+       every puff, ember and shard the manoeuvre makes is in frame. */
+    setup: `
+      g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
+      g.mode = 'exterior';
+      g.pose({ kind: 'terran', dist: 2.6, phase: 118, elev: 6 });
+      const V = g.ship.absPos.constructor, Q = g.ship.quat.constructor;
+      const ts = new V().copy(g.star.absPos).sub(g.ship.absPos).normalize()
+        .applyQuaternion(new Q().copy(g.ship.quat).invert());
+      const d = new V().copy(ts).multiplyScalar(0.6).add(new V(0.5, 0.3, -0.6)).normalize();
+      g.inspect({ dist: 1.35, az: Math.atan2(d.x, d.z) * 180 / Math.PI,
+        el: Math.asin(Math.max(-1, Math.min(1, d.y))) * 180 / Math.PI, fov: 40 });
+      g.ship.throttle = 0.25;
+    `,
+    drive: `
+      K.hold('thrUp');
+      if (i > 15 && i < 200) K.hold('rollL');
+      K.stick(4.5 * K.env(15, 210, 20), -0.6 * K.env(40, 200, 20));
+    `,
+  },
+  {
+    name: '06-habitat', secs: 9,
     setup: `
       g.director.stop(); g.setLayer('hud', false);
       g.mode = 'walk'; g.player.mode = 'walk';
@@ -198,50 +208,24 @@ const REEL = [
       g.player.pos.set(-1.28, 0, 6.20); g.player.yaw = 0.0; g.player.pitch = -0.04;
     `,
     drive: `
-      if (i > 4 && i < 46) { K.walk(); K.lookTo(0.05, -0.04); }
-      if (i >= 50 && i < 100) K.lookTo(-0.85, -0.10, 0.10);      // across to the port
-      if (i >= 104 && i < 150) K.lookTo(0.35, 0.22, 0.10);       // up the ducts
-      if (i >= 152 && i < 180) K.lookTo(0.0, -0.04, 0.11);
-      if (i >= 180 && i < 206) { K.walk(); K.lookTo(0.0, -0.04, 0.12, 18, 0.5); }
-      if (i >= 210) K.lookTo(-0.44, -0.02, 0.09);
+      if (i > 6 && i < 50) { K.walk(); K.lookTo(0.0, -0.04); }
+      if (i >= 56 && i < 112) K.lookTo(-0.78, -0.12, 0.10);
+      if (i >= 120 && i < 176) K.lookTo(0.0, -0.04, 0.10);
+      if (i >= 182 && i < 206) { K.walk(); K.lookTo(0.0, -0.04, 0.12, 18, 0.5); }
+      if (i >= 212) K.lookTo(-0.44, -0.02, 0.09);
     `,
   },
+];
+
+/* ---- the reel: the new build on its own, ship and space first --------- */
+const SEAT_UP = `
+      const st = g.interior.stations.find((x) => x.id === 'seat');
+      g.player.pos.set(st.pos.x + 0.05, 0, st.pos.z + 0.55); g.player.yaw = 0.0; g.player.pitch = -0.05;
+      window.__step(); g.interact();
+      for (let k = 0; k < 60; k++) window.__step();`;
+const REEL = [
   {
-    name: 'r2-seat', secs: 10,
-    setup: `
-      g.director.stop(); g.setLayer('hud', false);
-      g.mode = 'walk'; g.player.mode = 'walk';
-      g.pose({ kind: 'terran', dist: 1.5, phase: 55, elev: 8 });
-      DECK_AIM(g, 0.12);
-      g.player.pos.set(0.0, 0, -1.2); g.player.yaw = -0.10; g.player.pitch = 0.0;
-    `,
-    drive: `
-      if (i > 5 && i < 58) { K.walk(); K.lookTo(-0.10 + Math.sin(i * 0.05) * 0.12, 0.02); }
-      if (i >= 60 && i < 96) K.lookTo(0.55, 0.28, 0.10);         // the overhead panel
-      if (i >= 100 && i < 126) K.lookTo(-0.45, -0.16, 0.12);     // the seat
-      if (K.at(127)) K.tap('KeyE');
-      if (i > 200 && i < 300) K.hold('thrUp');
-      K.stick(2.6 * K.env(210, 300, 20), 0.8 * K.env(230, 290, 20), i > 190 ? 1 : 0);
-    `,
-  },
-  {
-    name: 'r3-helm', secs: 9,
-    setup: `
-      g.director.stop(); g.setLayer('hud', false);
-      g.mode = 'walk'; g.player.mode = 'walk';
-      g.pose({ kind: 'terran', dist: 1.6, phase: 55, elev: 8 });
-      DECK_AIM(g, 0.10);${SEAT_UP}
-    `,
-    drive: `
-      if (i > 5) K.hold('thrUp');
-      if (i > 120 && i < 200) K.hold('boost');
-      K.stick(-3.0 * K.env(20, 120, 20), 1.4 * K.env(60, 140, 20));
-      K.stick(2.6 * K.env(150, 250, 20), -0.8 * K.env(170, 240, 20));
-    `,
-  },
-  {
-    name: 'r4-chase', secs: 10,
-    /* V switches to the chase view, then a dive and a roll toward the world. */
+    name: 'r1-chase', secs: 10,
     setup: `
       g.director.stop(); g.setLayer('hud', false);
       g.mode = 'walk'; g.player.mode = 'walk';
@@ -258,8 +242,22 @@ const REEL = [
     `,
   },
   {
-    name: 'r5-descent', secs: 14,
-    /* L: the descent, as the game plays it. */
+    name: 'r2-helm', secs: 9,
+    setup: `
+      g.director.stop(); g.setLayer('hud', false);
+      g.mode = 'walk'; g.player.mode = 'walk';
+      g.pose({ kind: 'terran', dist: 1.6, phase: 55, elev: 8 });
+      DECK_AIM(g, 0.10);${SEAT_UP}
+    `,
+    drive: `
+      if (i > 5) K.hold('thrUp');
+      if (i > 120 && i < 200) K.hold('boost');
+      K.stick(-3.0 * K.env(20, 120, 20), 1.4 * K.env(60, 140, 20));
+      K.stick(2.6 * K.env(150, 250, 20), -0.8 * K.env(170, 240, 20));
+    `,
+  },
+  {
+    name: 'r3-descent', secs: 14,
     setup: `
       g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
       g.mode = 'exterior';
@@ -270,25 +268,35 @@ const REEL = [
     `,
   },
   {
-    name: 'r6-walk', secs: 10,
-    /* Out of the ship and across open grass toward the monolith on the ridge. */
+    name: 'r4-walk', secs: 10,
     setup: `
-      g.director.stop(); g.setLayer('hud', false);
-      g.mode = 'exterior';
-      g.pose({ kind: 'terran', dist: 1.6, phase: 70, elev: 8 });
-      await g.land(g.target, { now: true }); g.director.stop();
-      g.setSunElevation(0.26);
-      const T = g.landed.t;
-      Object.defineProperty(g.landed, 't', { get: () => T, set: () => {}, configurable: true });
-      g.disembark();
+      g.director.stop(); g.setLayer('hud', false);${VISTA_UP}
       g.player.pos.set(71.9, 0, -151.4); g.player.yaw = -0.443; g.player.pitch = 0.0;
     `,
     drive: `
       if (i > 4 && i < 290) K.walk();
       let Y = -0.443 + Math.sin(i * 0.025) * 0.10, P = 0.02;
-      if (i > 110 && i < 170) { Y += 0.30; P = 0.22; }            // a glance up and left
+      if (i > 110 && i < 170) { Y += 0.30; P = 0.22; }
       if (i > 220) { P = 0.10; }
       K.lookTo(Y, P, 0.08);
+    `,
+  },
+  {
+    name: 'r5-habitat', secs: 8,
+    setup: `
+      g.director.stop(); g.setLayer('hud', false);
+      g.mode = 'walk'; g.player.mode = 'walk';
+      g.pose({ kind: 'terran', dist: 1.35, phase: 50, elev: 8 });
+      DECK_AIM(g);
+      g.player.pos.set(-1.28, 0, 6.20); g.player.yaw = 0.0; g.player.pitch = -0.04;
+    `,
+    drive: `
+      if (i > 4 && i < 46) { K.walk(); K.lookTo(0.05, -0.04); }
+      if (i >= 50 && i < 100) K.lookTo(-0.85, -0.10, 0.10);
+      if (i >= 104 && i < 150) K.lookTo(0.35, 0.22, 0.10);
+      if (i >= 152 && i < 180) K.lookTo(0.0, -0.04, 0.11);
+      if (i >= 180 && i < 206) { K.walk(); K.lookTo(0.0, -0.04, 0.12, 18, 0.5); }
+      if (i >= 210) K.lookTo(-0.44, -0.02, 0.09);
     `,
   },
 ];
@@ -447,7 +455,7 @@ im.save(${JSON.stringify(file)})`]);
     const a = `${OUT}/old-${shot.name}.mp4`, b = `${OUT}/new-${shot.name}.mp4`;
     if (!fs.existsSync(a) || !fs.existsSync(b)) { console.log('missing', shot.name); continue; }
     const out = `${OUT}/cmp-${shot.name}.mp4`;
-    const hold = 0.8, wipe = 1.4;
+    const hold = shot.hold ?? 0.8, wipe = shot.wipe ?? 1.4;
     /* The wipe: the new frame slides in from the left over wipe seconds while
        both keep playing (fast, early, then the new build plays out), a
        caption in each top corner and a line riding the edge. */

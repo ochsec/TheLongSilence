@@ -273,8 +273,27 @@ export const SEQUENCES = {
    */
   descent(game, body) {
     const ship = game.ship;
-    const shipSubj = { absPos: ship.absPos, quat: ship.quat };
     const R = ship.length;
+    /* The eye rides a *heading* frame, not the hull's. Anchored to the hull's
+       own quaternion, the camera turned with every degree the ship pitched
+       and rolled onto its landing attitude, so the world wheeled around the
+       frame for six seconds and the shot read as the camera spinning. This
+       frame is built from the direction of travel and the planet's local
+       vertical: it turns only as the flight path curves, and the hull is
+       seen to roll and flare inside it, which is what a descent looks like. */
+    const _up = new THREE.Vector3(), _f = new THREE.Vector3(), _m = new THREE.Matrix4();
+    const headQuat = new THREE.Quaternion();
+    const shipSubj = (g) => {
+      _up.copy(ship.absPos).sub(body.absPos).normalize();
+      if (ship.vel.lengthSq() > 1e-14) _f.copy(ship.vel).normalize();
+      else _f.set(0, 0, -1).applyQuaternion(ship.quat);
+      _f.addScaledVector(_up, -_f.dot(_up));
+      if (_f.lengthSq() < 1e-6) _f.set(0, 0, -1).applyQuaternion(ship.quat).addScaledVector(_up, -_f.dot(_up));
+      _f.normalize();
+      _m.lookAt(new THREE.Vector3(0, 0, 0), _f, _up);
+      headQuat.setFromRotationMatrix(_m);
+      return { absPos: ship.absPos, quat: headQuat };
+    };
     return {
       title: body.name,
       sub: 'DESCENT · ATTITUDE NOMINAL',
