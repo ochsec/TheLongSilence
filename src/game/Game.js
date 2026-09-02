@@ -1709,6 +1709,8 @@ export class Game {
     this.surface.update(dt, {
       sunDir: sunLocal, sunColor: _sunCol,
       camPos: this.camera.position, time: this.time,
+      // the airborne motes size their sprites against the drawing buffer
+      viewH: this.engine.renderer.domElement.height,
       shadowNB: this._shadowNB,
       shadowBox: {
         half: 0.11 * 1000 + (this._groundExtra || 0),

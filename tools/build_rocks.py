@@ -56,10 +56,11 @@ def blender_main(args):
     import bpy
     import bmesh
     import random
+    import math
     from mathutils import Vector, noise
 
     opt = lambda k, d: type(d)(args[args.index(k) + 1]) if k in args else d
-    N = opt('--n', 8)
+    N = opt('--n', 11)
     TRIS = opt('--tris', 900)
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -83,15 +84,31 @@ def blender_main(args):
             sc = Vector((1.0, rnd.uniform(0.22, 0.38), rnd.uniform(0.55, 0.85)))
         elif family == 'block':
             sc = Vector((1.0, rnd.uniform(0.6, 0.95), rnd.uniform(0.6, 0.95)))
+        elif family == 'column':
+            # a jointed column: long axis, near-equant section, six vertical facets
+            sc = Vector((1.0, rnd.uniform(0.30, 0.42), rnd.uniform(0.30, 0.42)))
+        elif family == 'shard':
+            # a thin tall wedge, the piece that splits off a column
+            sc = Vector((1.0, rnd.uniform(0.34, 0.5), rnd.uniform(0.12, 0.2)))
         else:
             sc = Vector((1.0, rnd.uniform(0.55, 0.85), rnd.uniform(0.7, 0.95)))
         for v in bm.verts:
             v.co = Vector((v.co.x * sc.x, v.co.y * sc.y, v.co.z * sc.z))
         # fracture faces: a few large planes, mostly around the sides
-        ncut = {'slab': rnd.randint(6, 9), 'block': rnd.randint(9, 13), 'boulder': rnd.randint(3, 5)}[family]
+        ncut = {'slab': rnd.randint(6, 9), 'block': rnd.randint(9, 13), 'boulder': rnd.randint(3, 5),
+                'column': 2, 'shard': rnd.randint(4, 6)}[family]
+        if family == 'column':
+            # six facets round the long (x) axis, then two end joints
+            ph = rnd.uniform(0, 1)
+            for k in range(6):
+                a = (k + ph) * 6.2831853 / 6.0
+                n = Vector((0.0, math.cos(a), math.sin(a)))
+                cut(bm, n * (Vector((0, sc.y * abs(n.y), sc.z * abs(n.z))).length * rnd.uniform(0.80, 0.92)), n)
         for _ in range(ncut):
             n = Vector((rnd.gauss(0, 1), rnd.gauss(0, 0.6), rnd.gauss(0, 1))).normalized()
-            depth = rnd.uniform(0.55, 0.85)
+            if family == 'column':
+                n = Vector((rnd.choice((-1.0, 1.0)), rnd.gauss(0, 0.12), rnd.gauss(0, 0.12))).normalized()
+            depth = rnd.uniform(0.55, 0.85) if family != 'column' else rnd.uniform(0.86, 0.96)
             cut(bm, n * (Vector((sc.x * abs(n.x), sc.y * abs(n.y), sc.z * abs(n.z))).length * depth), n)
         # chips off the corners: small cuts far out
         for _ in range(rnd.randint(6, 11)):
@@ -99,7 +116,7 @@ def blender_main(args):
             cut(bm, n * rnd.uniform(0.74, 0.92) * max(sc), n)
         bm.normal_update()
         # weathering: two octaves of noise along the normal; boulders more, slabs less
-        amp = {'slab': 0.012, 'block': 0.010, 'boulder': 0.085}[family]
+        amp = {'slab': 0.012, 'block': 0.010, 'boulder': 0.085, 'column': 0.014, 'shard': 0.008}[family]
         seed = Vector((i * 7.3, i * 1.9, i * 3.1))
         for v in bm.verts:
             p = v.co * 1.8 + seed
@@ -150,7 +167,8 @@ def blender_main(args):
         ob.select_set(False)
 
     rnd = random.Random(1234)
-    fams = ['slab', 'slab', 'slab', 'block', 'block', 'block', 'boulder', 'boulder']
+    fams = ['slab', 'slab', 'slab', 'block', 'block', 'block', 'boulder', 'boulder',
+            'column', 'column', 'shard']
     rocks = []
     for i in range(N):
         ob = make_rock(i, fams[i % len(fams)], rnd)

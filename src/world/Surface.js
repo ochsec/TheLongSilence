@@ -3950,6 +3950,14 @@ void main(){
   float lod = meshLod(length(gp));
   float gy; vec3 gn;
   standOn(gp, ${kind === 'rock' ? 'iB.x*1.4' : 'iB.x*2.0'}, lod, dat, gy, gn);
+  ${kind === 'rock' ? `
+  /* standOn takes the lowest of a footprint's worth of ground so a far stone
+     can never float above a coarsely-meshed ridge. Near the camera the mesh
+     matches the field, and on a rippled dune that minimum is a metre under
+     the local surface: every stone smaller than the ripple was buried, which
+     on the desert worlds was the whole scatter. Stand on the centre sample
+     up close and fade to the floor beyond the mesh's fine range. */
+  gy = mix(groundYFlat(gp, lod, dat), gy, smoothstep(140.0, 420.0, dh));` : ''}
   float ao, slope;
   terrainAround(gp, gy, lod, dat, ao, slope);
   float above = clamp((gy - seaLevel(dat.x))/900.0, 0.0, 1.0);
@@ -4565,6 +4573,9 @@ ${tree ? `
 uniform vec4  uForm;
 uniform vec4  uPick;
 uniform vec3  uSpray;
+/* 1 on the fallen-trunk band: the same bole and a couple of its limbs, laid
+   along the ground with no crown. See the branch below. */
+uniform float uLog;
 ` : ''}
 
 attribute vec4 iA;   // xz metres, seed, yaw
@@ -4675,13 +4686,19 @@ ${tree ? `
      ten-metre tree carried a 1.1 m butt closing to 0.4 m — a traffic cone, and
      an outside eye said so. Real boles run 1 to 2 per cent of height and taper
      a fifth over the clear length. */
-  float trR  = H*0.021*(0.80 + 0.4*q3);
+  float trR  = H*mix(0.021, 0.048, uLog)*(0.80 + 0.4*q3);
 
   vec2 wd = vec2(cos(uSeed*1.7), sin(uSeed*1.7));
   float ph = uTime*0.55 + dot(gp, wd)*0.021 + s;
-  float gust = 0.45 + 0.55*(0.5 + 0.5*sin(uTime*0.23 + dot(gp, wd)*0.004));
+  /* Gusts travel. A wind that is a sine of time is the same everywhere at
+     once and a stand of trees nodding in unison is the surest tell of a
+     shader; fronts running downwind at a few metres a second, with a slow
+     squall envelope over them, give each tree its own moment. */
+  float gw = dot(gp, wd)*0.004 - uTime*0.42;
+  float gust = 0.30 + 0.70*pow(0.5 + 0.5*sin(gw), 2.0)
+             + 0.55*max(0.0, sin(gw*0.31 + 1.7))*max(0.0, sin(uTime*0.11 + s));
   // the whole tree leans downwind and the crown lags the trunk
-  float sway = sin(ph)*0.030*gust;
+  float sway = sin(ph)*0.038*gust;
 
   /* The crown's frame: where the limbs leave the bole and how far they reach.
      Shared by the limb branch and the spray branch, so a spray cannot end up
@@ -4705,12 +4722,14 @@ ${tree ? `
        when the leaves thin at the edges, and something for the sprays below to
        hang from in clumps rather than in a lattice. */
     float k  = -bi - 2.0;
+    if(uLog > 0.5 && k > 1.5){ gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
     float lb = hash11(s*4.31 + k*7.13), lc = hash11(s*8.77 + k*3.19);
     float az = k*2.399963 + iA.w*2.0 + lb*0.9;
     float rise = 0.45 + 0.55*lc;                       // steep limbs and flat ones
     vec3  bd = normalize(vec3(cos(az)*(1.3 - rise), rise + 0.30, sin(az)*(1.3 - rise)));
     vec3  b0 = vec3(0.0, mix(trH*0.72, trH + crown*0.30, (k + 0.5)/NL), 0.0);
-    float blen = crownR*(0.95 + 0.55*lb);
+    // on a fallen trunk the limbs are broken stubs, not six-metre branches
+    float blen = crownR*(0.95 + 0.55*lb)*mix(1.0, 0.22, uLog);
     float a = u*6.2831853;
     vec3  bt = normalize(cross(bd, vec3(0.0, 1.0, 0.0)) + vec3(1e-3, 0.0, 1e-3));
     vec3  bn = cross(bd, bt);
@@ -4773,6 +4792,7 @@ ${tree ? `
      * a green ball. Assigning each spray to a limb and placing it along that
      * limb's length gives the clumping for free, and it guarantees the leaves
      * and the branch structure agree with each other. */
+    if(uLog > 0.5){ gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
     float N = lodN;
     float k  = mod(bi, NL);
     float lb = hash11(s*4.31 + k*7.13), lc = hash11(s*8.77 + k*3.19);
@@ -4851,6 +4871,18 @@ ${tree ? `
     nrm = normalize(d3*0.80 + vec3(0.0, 0.55, 0.0) + t2*(0.30*(r3 - 0.5)));
   }
   float hgt = H;
+  if(uLog > 0.5){
+    /* A fallen trunk: the bole drawn above, rotated to lie along the yaw the
+       instance was dealt, sunk a third of a radius into the ground and
+       keeping only its two lowest limbs as stubs. Dead wood does not sway. */
+    vec3 ax = vec3(cos(iA.w), 0.0, sin(iA.w));
+    vec3 sd = vec3(-ax.z, 0.0, ax.x);
+    float lift = trR*0.62;
+    vec3 q  = ax*(p.y - H*0.40) + sd*p.x + vec3(0.0, 1.0, 0.0)*(p.z + lift);
+    vec3 qn = ax*nrm.y + sd*nrm.x + vec3(0.0, 1.0, 0.0)*nrm.z;
+    p = q; nrm = qn;
+    hgt = trR*3.0;
+  }
   ` : `
   // ---- one blade --------------------------------------------------------
   float bi = position.z;
@@ -4898,19 +4930,25 @@ ${tree ? `
 
   vec2 wd = vec2(cos(uSeed*1.7), sin(uSeed*1.7));
   float ph = uTime*1.25 + dot(gp, wd)*0.055 + bi*1.7 + s;
-  float gust = 0.45 + 0.55*(0.5 + 0.5*sin(uTime*0.29 + dot(gp, wd)*0.006));
+  // the same travelling fronts the trees answer to, at the blade's scale
+  float gw = dot(gp, wd)*0.006 - uTime*0.55;
+  float gust = 0.30 + 0.70*pow(0.5 + 0.5*sin(gw), 2.0)
+             + 0.60*max(0.0, sin(gw*0.29 + 1.1))*max(0.0, sin(uTime*0.13 + s*0.3));
+  // a gust lays the whole tuft over downwind as well as shaking it
+  float lay = gust*gust*0.22;
 
   vec3 p;
-  p.y  = hgt*v*(1.0 - 0.20*v);
+  p.y  = hgt*v*(1.0 - 0.20*v - lay*0.35*v);
   p.xz = dir*(lean*v*v) + vec2(-dir.y, dir.x)*(u*wid)
-       + wd*(sin(ph)*v*v*hgt*0.20*gust);
+       + wd*((sin(ph)*0.20*gust + lay)*v*v*hgt);
 
   // A blade's normal is up plus the way it splayed, which gives every blade in
   // a tuft a different answer and is why a tuft catches the key on one side.
   vec3 nrm = normalize(vec3(dir.x*0.75, 1.0, dir.y*0.75));
 
   `}
-  vec3 up = normalize(mix(vec3(0.0, 1.0, 0.0), gn, ${tree ? '0.25' : '0.55'}));
+  // a fallen trunk lies *along* the ground; a standing one stands up out of it
+  vec3 up = normalize(mix(vec3(0.0, 1.0, 0.0), gn, ${tree ? 'mix(0.25, 0.75, uLog)' : '0.55'}));
   p   = alignY(p,   up);
   nrm = alignY(nrm, up);
 
@@ -5099,6 +5137,8 @@ uniform float uLeafPhoto;   // 1 once the photographic atlas has decoded
 uniform sampler2D uBarkA;   // bark albedo about 0.5, height in A
 uniform sampler2D uBarkN;   // bark normal xy, roughness, occlusion
 uniform float uBarkK;       // 1 once both have decoded
+uniform float uLog;         // 1 on the fallen-trunk band
+uniform float uCovBoost;    // per-mip alpha recovery, set from the atlas's own coverage
 
 varying vec3  vPos;
 varying vec3  vNrm;
@@ -5142,6 +5182,12 @@ void main(){
     if(fract(vElem*13.7) > 0.5) luv.x = 1.0 - luv.x;
     vec4 lt = texture2D(uLeafTex, luv);
     cov = lt.a;
+    /* Alpha decays down the mip chain: a sparse card (the thorn atlas is a
+       fifth opaque) averages below the test a few mips in and the crown
+       vanishes, leaving a bare pole standing in the field. Scale coverage
+       by the mip the card is being sampled at, from the uv footprint. */
+    float mipf = log2(max(fwidth(luv.x), fwidth(luv.y))*512.0);
+    cov *= 1.0 + uCovBoost*clamp(mipf, 0.0, 3.0);
     if(cov < 0.28) discard;
     /* The photographic atlas is normalised about a half per channel, so its
        colour is *relative* — the twig's brown, the yellowed margin, the pale
@@ -5256,6 +5302,8 @@ void main(){
   leaf = mix(leaf, mix(uCVeg*1.15, uC2, 0.45), smoothstep(0.62, 1.0, vV)*0.40);
 
   leaf *= leafTex;
+  // dead wood bleaches: the tannin goes and what is left is silver-grey
+  bark = mix(bark, vec3(dot(bark, vec3(0.3333)))*vec3(1.05, 1.02, 0.96)*1.9, uLog*0.72);
   vec3 col = mix(leaf, bark, vBark);
   col = pow(max(col, 0.0), vec3(0.80))*0.87;
 
@@ -5411,6 +5459,280 @@ void main(){
   worldPosition.xyz += nr*uShadowNB;
   #include <shadowmap_vertex>
   ${LOGD_V}
+}
+`;
+
+/* ------------------------------------------------------------ monolith */
+
+/* The Choir monolith: a fluted, twisted hexagonal spire with the one saturated
+   emissive the art direction allows anywhere in the game running up its
+   edges. It is the landmark the arch is not — the arch says geology, this
+   says somebody was here first — and it is placed the same way, a few
+   hundred metres off the shoulder, a walk away. Shards of the same form lean
+   around its foot. iB = (height, base radius, lean, twist). */
+const MONO_VERT = /* glsl */`${LOGD_V_PARS}
+${NOISE}
+${FIELD_UNIFORMS}
+${FIELD}
+${STAND}
+
+uniform vec3  uCamPos;
+
+attribute vec4 iA;   // xz metres, seed, yaw
+attribute vec4 iB;   // height, base radius, lean, twist
+
+varying vec3  vPos;
+varying vec3  vNrm;
+varying float vShadow;
+varying float vAO;
+varying float vSeed;
+varying float vV;
+varying float vAng;
+varying float vScale;
+
+vec3 monoP(float a, float v, vec4 B, float s){
+  float H = B.x, R = B.y;
+  // a hexagon softened toward a circle, fluted, tapering to a point
+  float hex = cos(TAU/12.0)/max(cos(mod(a + v*B.w, TAU/6.0) - TAU/12.0), 0.5);
+  float taper = 1.0 - 0.62*v;
+  taper *= 1.0 - smoothstep(0.86, 1.0, v)*0.97;
+  float flute = 1.0 + 0.045*cos((a + v*B.w)*18.0) + 0.03*(fbm(vec3(a*0.8, v*9.0 + s, s), 2));
+  float r = R*taper*mix(1.0, hex, 0.72)*flute;
+  float aa = a + v*B.w;
+  vec3 p = vec3(cos(aa)*r, v*H, sin(aa)*r);
+  // the whole spire leans, more toward the top
+  p.x += B.z*H*v*v*0.55;
+  return p;
+}
+
+void main(){
+  float s = iA.z;
+  float a = position.x*TAU;
+  float v = position.y;
+  float e = 0.012;
+  vec3 P  = monoP(a, v, iB, s);
+  vec3 Pa = monoP(a + e*TAU, v, iB, s);
+  vec3 Pb = (v + e <= 1.0) ? monoP(a, v + e, iB, s) : P + (P - monoP(a, v - e, iB, s));
+  vec3 nr = normalize(cross(Pb - P, Pa - P));
+  if(v >= 0.999) nr = vec3(0.0, 1.0, 0.0);
+
+  float ca = cos(iA.w), sa = sin(iA.w);
+  P  = vec3(ca*P.x  - sa*P.z,  P.y,  sa*P.x  + ca*P.z);
+  nr = vec3(ca*nr.x - sa*nr.z, nr.y, sa*nr.x + ca*nr.z);
+
+  vec4 dat = uDatum;
+  vec2 gp = iA.xy;
+  float lod = meshLod(length(gp));
+  float gy; vec3 gn;
+  standOn(gp, iB.y*1.5, lod, dat, gy, gn);
+
+  vV = v;
+  vAng = a + v*iB.w;
+  vScale = iB.x;
+  vNrm = nr;
+  vSeed = s;
+  vShadow = sunShadowShort(gp, gy + iB.x*0.5, lod, dat);
+  vAO = skyOccCheap(gp, gy, lod, dat);
+
+  // sunk to the first flute, so it stands in rubble rather than on a plinth
+  vec3 wp = vec3(gp.x, gy - iB.x*0.05, gp.y) + P;
+  wp.y -= dot(gp, gp)/(2.0*uPlanetR);
+  vPos = wp;
+  vec4 worldPosition = modelMatrix * vec4(wp, 1.0);
+  gl_Position = projectionMatrix * viewMatrix * worldPosition;
+  ${LOGD_V}
+}
+`;
+
+const MONO_FRAG = /* glsl */`
+precision highp float;
+${LOGD_F_PARS}
+${NOISE}
+${FRAG_UNIFORMS}
+${SURF_LIGHT}
+
+uniform vec3  uC0, uC3;
+uniform float uTime;
+uniform vec3  uChoir;
+
+varying vec3  vPos;
+varying vec3  vNrm;
+varying float vShadow;
+varying float vAO;
+varying float vSeed;
+varying float vV;
+varying float vAng;
+varying float vScale;
+
+void main(){
+  ${LOGD_F}
+  vec3 N = normalize(vNrm);
+  float px = max(fwidth(vPos.x), fwidth(vPos.z));
+  /* A dark mineral that is not the local rock: it was brought here. Near
+     black-green, fine-grained, with a faint sheen along the flutes. */
+  vec3 col = mix(vec3(0.030, 0.034, 0.030), uC0*0.35, 0.35);
+  float g = fbm(vPos*0.9 + vSeed, 3)*0.5 + 0.5;
+  col *= 0.75 + 0.5*g;
+  // weathering streaks running down from the flutes
+  float st = snoise(vec3(vAng*3.0, vPos.y*0.08, vSeed))*0.5 + 0.5;
+  col = mix(col, uC3*0.22, smoothstep(0.55, 0.9, st)*0.35*(1.0 - vV));
+  // dust settles on the up-faces here too
+  col = mix(col, col*vec3(1.2, 1.1, 0.95) + uC3*0.04, clamp(N.y, 0.0, 1.0)*0.5);
+
+  gRough = 0.32;
+  float ao = vAO*mix(0.35, 1.0, smoothstep(0.0, 0.25, vV));
+  vec3 outc = shadeSurface(col, N, vShadow, ao, normalize(uCamPos - vPos));
+
+  /* The seam. One hair-fine line up each of the six edges, and two rings,
+     in the reserved hue at an HDR level that blooms without clipping. It
+     breathes very slowly; nothing about it is urgent. */
+  // which edge this is, so some run dark and the lit ones differ in strength
+  float ek = floor(mod(vAng*6.0/TAU + 0.5, 6.0));
+  float eOn = smoothstep(0.30, 0.55, fract(sin(ek*12.99 + vSeed)*437.585));
+  float edge = pow(max(cos(vAng*6.0), 0.0), 90.0)*(1.0 - smoothstep(0.02, 0.2, px))*eOn;
+  float ring = smoothstep(0.003, 0.0, abs(vV - 0.36)) + smoothstep(0.003, 0.0, abs(vV - 0.66));
+  float pulse = 0.72 + 0.28*sin(uTime*0.45 + vV*3.0 + vSeed);
+  float seam = clamp(edge*(0.35 + 0.65*smoothstep(0.08, 0.5, vV)) + ring*0.6, 0.0, 1.0);
+  seam *= 1.0 - smoothstep(0.97, 1.0, vV);
+  // 2.4: bright enough to bloom, under the level where AgX bleaches the hue
+  outc += uChoir*seam*pulse*2.4;
+  // and the seam lights the flute beside it, faintly
+  outc += uChoir*pow(max(cos(vAng*6.0), 0.0), 8.0)*0.06*pulse*(1.0 - smoothstep(0.1, 0.6, px));
+
+  outc = aerial(outc, vPos);
+  gl_FragColor = vec4(max(outc, 0.0), 1.0);
+}
+`;
+
+/* ---------------------------------------------------------------- motes */
+
+/* Airborne motes: pollen, seed fluff and dust in the first thirty metres,
+   drifting on the same wind the grass answers to. They read almost only
+   where they are backlit — a Henyey-Greenstein lobe toward the star — which
+   is exactly how a real meadow shows its air: nothing with the sun behind
+   the camera, a sky full of sparks looking into it. Flux-conserving sprites
+   with a three-pixel floor, so widening a far mote dims it rather than
+   carpeting the frame. */
+const MOTE_VERT = /* glsl */`${LOGD_V_PARS}
+attribute float aRand;
+uniform vec3  uCamPos;
+uniform float uTime;
+uniform vec3  uSunDir;
+uniform float uBox;
+uniform vec2  uWindV;
+uniform float uViewH;
+uniform float uMoteK;
+varying float vA;
+varying vec3  vCol;
+void main(){
+  float L = uBox;
+  float sp = 0.6 + aRand*0.9;
+  vec3 drift = vec3(uWindV.x, 0.0, uWindV.y)*(uTime*sp);
+  vec3 wob = vec3(sin(uTime*0.7 + aRand*40.0), sin(uTime*0.9 + aRand*17.0)*0.7, cos(uTime*0.5 + aRand*23.0))*0.4;
+  vec3 p = mod(position + drift + wob - uCamPos + L*0.5, L) - L*0.5;
+  // the box is flattened: most of the air's load is in the first few metres
+  p.y = p.y*0.28 + 1.4;
+  vec3 wp = uCamPos + p;
+  float d = max(length(p), 0.3);
+  float fade = (1.0 - smoothstep(L*0.30, L*0.5, length(p.xz)))*smoothstep(0.4, 1.6, d);
+  // physical size 6-14 mm; the sprite holds a three-pixel floor and pays for it
+  float phys = (0.006 + 0.008*aRand)*projectionMatrix[1][1]*uViewH*0.5/d;
+  float ps = max(phys, 3.0);
+  float flux = (phys*phys)/(ps*ps);
+  vec3 V = p/d;
+  float mu = dot(V, uSunDir);
+  float g = 0.62, g2 = g*g;
+  float hg = (1.0 - g2)/pow(max(1.0 + g2 - 2.0*g*mu, 1e-3), 1.5)*0.08;
+  vA = fade*flux*(0.10 + hg*3.2)*uMoteK*4.0*clamp(uSunDir.y*6.0 + 0.2, 0.0, 1.0);
+  vCol = mix(vec3(1.0, 0.92, 0.78), vec3(0.9, 0.95, 1.0), smoothstep(0.3, -0.3, mu));
+  gl_PointSize = ps;
+  vec4 mv = modelViewMatrix * vec4(wp, 1.0);
+  gl_Position = projectionMatrix * mv;
+  ${LOGD_V}
+}
+`;
+const MOTE_FRAG = /* glsl */`
+precision highp float;
+${LOGD_F_PARS}
+varying float vA;
+varying vec3  vCol;
+uniform vec3  uSunColor;
+void main(){
+  ${LOGD_F}
+  float r = length(gl_PointCoord - 0.5);
+  float disc = 1.0 - smoothstep(0.22, 0.5, r);
+  if(vA*disc <= 0.0005) discard;
+  gl_FragColor = vec4(uSunColor*vCol*vA*disc, 1.0);
+}
+`;
+
+/* --------------------------------------------------------------- flyers */
+
+/* A flock. Life in the sky is the cheapest life there is: a few dozen dark
+   specks wheeling over the valley, each two triangles, flapping and
+   following a slow figure round a roost a few hundred metres off. They are
+   specks on purpose — a bird at two hundred metres is a speck in a
+   photograph too — and they carry the same haze as everything else. */
+const FLYER_VERT = /* glsl */`${LOGD_V_PARS}
+${NOISE}
+${FIELD_UNIFORMS}
+${FIELD}
+${STAND}
+attribute vec3 aBird;    // bird index, wing side (-1/0/1), tip (0/1)
+uniform vec3  uCamPos;
+uniform float uTime;
+uniform vec4  uRoost;    // roost x, z, height above its ground, radius
+varying float vShade;
+varying vec3  vPos;
+void main(){
+  float k = aBird.x;
+  float h1 = hash11(k*1.37 + 0.3), h2 = hash11(k*2.71 + 0.7), h3 = hash11(k*5.13 + 0.1);
+  // each bird on its own slow loop about the roost, offset in phase and radius
+  float t = uTime*(0.055 + h1*0.03) + h2*6.2831853;
+  float R = uRoost.w*(0.55 + 0.6*h3);
+  // the roost height is above the ground *there*, not above the pad
+  float gy; vec3 gn;
+  standOn(uRoost.xz, 30.0, meshLod(length(uRoost.xz)), uDatum, gy, gn);
+  vec3 c = vec3(uRoost.x + cos(t)*R + sin(t*2.3 + h1*9.0)*R*0.18,
+                gy + uRoost.z + sin(t*0.7 + h2*4.0)*uRoost.w*0.10 + h3*uRoost.w*0.25,
+                uRoost.y + sin(t)*R*0.7 + cos(t*1.9 + h2*7.0)*R*0.15);
+  // heading is the derivative of the loop, roughly
+  vec3 fwd = normalize(vec3(-sin(t), 0.0, cos(t)*0.7));
+  vec3 side = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
+  float span = 0.65 + 0.45*h3;
+  float flap = sin(uTime*(7.0 + h1*3.0) + k*3.1);
+  // glide half the time: a bird that flaps continuously reads as a toy
+  flap *= smoothstep(-0.2, 0.3, sin(uTime*0.4 + k*1.7));
+  vec3 p = c;
+  if(aBird.y != 0.0){
+    p += side*aBird.y*span*(0.35 + 0.65*aBird.z)*(1.0 - 0.25*abs(flap))
+       + vec3(0.0, 1.0, 0.0)*(flap*span*0.45*aBird.z) - fwd*0.18*aBird.z;
+  } else {
+    p += fwd*(aBird.z > 0.5 ? 0.35 : -0.30);
+  }
+  vShade = 0.5 + 0.5*flap;
+  vec3 wp = p;
+  wp.y -= dot(p.xz, p.xz)/(2.0*uPlanetR);
+  vPos = wp;
+  gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(wp, 1.0);
+  ${LOGD_V}
+}
+`;
+const FLYER_FRAG = /* glsl */`
+precision highp float;
+${LOGD_F_PARS}
+${NOISE}
+${FRAG_UNIFORMS}
+${SURF_LIGHT}
+varying float vShade;
+varying vec3  vPos;
+void main(){
+  ${LOGD_F}
+  // a dark bird against the sky: a little key on the upper wing, sky under it
+  vec3 col = vec3(0.035, 0.030, 0.026);
+  vec3 outc = col*(uSunColor*(0.25 + 0.35*vShade) + uSkyColor*0.5);
+  outc = aerial(outc, vPos);
+  gl_FragColor = vec4(max(outc, 0.0), 1.0);
 }
 `;
 
@@ -5969,6 +6291,27 @@ function treeGeom(sprays, sides = 7) {
   return g;
 }
 
+/* A spire: (angle in turns, height fraction), closed at the top by rings
+   that the vertex stage tapers to nothing. */
+function monoGeom(sides, rings) {
+  const pos = [];
+  const idx = [];
+  for (let j = 0; j <= rings; j++) {
+    const v = Math.pow(j / rings, 0.85);
+    for (let i = 0; i <= sides; i++) pos.push(i / sides, v, 0);
+  }
+  for (let j = 0; j < rings; j++) {
+    for (let i = 0; i < sides; i++) {
+      const a = j * (sides + 1) + i;
+      idx.push(a, a + 1, a + sides + 1, a + 1, a + sides + 2, a + sides + 1);
+    }
+  }
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  return g;
+}
+
 /**
  * The arch: a torus parameterised as (u, v) in turns, emitted over slightly
  * more than half the ring so the ends run below the ground and are buried
@@ -6174,6 +6517,24 @@ const BANDS = [
     key: 'cobble', n: 2200, tile: 800, s0: 0.40, s1: 2.2, det: 1, dec: 1, cast: 1,
     band: [0.03, 0.52, 0.70, 1.0], band2: [1.5, 0.70, -0.20, 6.4], fade: 1500, flat: 0.44,
   },
+  // Talus: boulder *fields*. The boulder band is spread thin over two and a
+  // half kilometres so a hillside carries one stone every few hundred
+  // metres; a real slope sheds its rock in aprons and trains, dozens
+  // together where the shelter and the drainage put them. Strongly clumped,
+  // starting close, and it is what puts mass in the middle distance.
+  {
+    key: 'talus', n: 2600, tile: 300, s0: 0.5, s1: 3.0, det: 1, dec: 1, cast: 1,
+    // Tiled about the camera like cobble, not radial about the ship: a
+    // log-radial band puts half its stones inside ninety metres of the pad,
+    // and every framing worth taking stands a hundred to three hundred metres
+    // out. Slope window opens at zero: erratics sit in a meadow as readily as
+    // on a slope, and a flat basin with no stone in it is a lawn. Clumping at
+    // 0.85, not 0.96: at 0.96 the 300 m patch noise zeroed the band over most
+    // of the basin and the four fixed hero framings never saw a stone. A 300 m
+    // cell at 2600 is a stone every six metres inside a patch, which is what
+    // a field is; at 620 m it was one every twelve, which is a lawn with rocks.
+    band: [0.00, 0.95, 0.85, 0.45], band2: [3.0, 0.78, -0.20, 9.0], fade: 1500, flat: 0.55,
+  },
   // What you would walk around.
   {
     key: 'boulder', n: 850, r0: 60, r1: 2600, s0: 1.4, s1: 7.2, det: 2, dec: 1, cast: 1,
@@ -6182,7 +6543,7 @@ const BANDS = [
   // Bedrock breaking out of the ground it belongs to, and only where the
   // ground was steep enough to have shed its cover.
   {
-    key: 'outcrop', n: 430, r0: 260, r1: 7500, s0: 6.0, s1: 26.0, det: 2, dec: 1, cast: 1,
+    key: 'outcrop', n: 640, r0: 120, r1: 7500, s0: 6.0, s1: 26.0, det: 2, dec: 1, cast: 1,
     band: [0.09, 1.70, 0.45, 0.10], band2: [1.5, 0.30, -0.12, 19.3], fade: 15000, flat: 0.60,
   },
   // And the ones that stand against the sky at ten kilometres. A hundred of
@@ -6521,7 +6882,7 @@ export class Surface {
          instances are dealt round-robin across the variants — one draw per
          variant, all reading the band's one placement texture through iIdx. */
       const lodIdx = (b.key === 'grit' || b.key === 'gravel') ? 2
-        : (b.key === 'cobble' || b.key === 'boulder') ? 1 : 0;
+        : (b.key === 'cobble' || b.key === 'talus' || b.key === 'boulder') ? 1 : 0;
       const variants = _rockLib ? _rockLib[lodIdx] : null;
       const K = variants ? variants.length : 1;
       const parts = [];
@@ -6769,6 +7130,39 @@ export class Surface {
           form: [0.18, 1.30, 7.0, 20.0], pick: [0.14, 0.62, 0.40, 0.62],
         });
       }
+      /* Two more species, and species is what a scatter of one tree and one
+         bush is missing however well each is drawn. Bracken: a knee-high
+         clump with no bole and a wide, drooping crown of fronds, thick in
+         the shelter under the trees. Thorn: a sparse, airy tree with tiny
+         leaflets and pods, which takes the drier ground the broadleaf will
+         not, so the two treelines interleave rather than coincide. */
+      if (veg > 0.55) {
+        WOODY.push({
+          key: 'fern', atlas: 'fern', n: lo ? 380 : 760, tile: 96, fade: 170, covBoost: 0.18,
+          h0: 0.40, h1: 1.15, hp: 1.5, spray: [44, 6, 1.35],
+          form: [0.05, 1.70, 6.0, 16.0], pick: [0.12, 0.50, 0.36, 0.60],
+        });
+      }
+      if (veg > 0.30) {
+        WOODY.push({
+          key: 'thorn', atlas: 'thorn', n: lo ? 220 : 420, tile: 320, fade: 560, covBoost: 0.40,
+          h0: 2.6, h1: 6.8, hp: 1.3, spray: [72, 16, 1.10],
+          form: [0.60, 1.55, 14.0, 40.0], pick: [0.04, 0.95, 0.30, 0.56],
+        });
+      }
+      /* Fallen trunks. A wood with nothing dead in it is a plantation; a
+         trunk lying across the sward in the near field is the kind of thing a
+         photograph has in its foreground and a game scatter never does. Same
+         program with uLog set: the bole and two stub limbs, laid down. Kept
+         near — beyond a hundred metres a log is a line on the ground. */
+      if (veg > 0.55) {
+        WOODY.push({
+          key: 'logs', n: lo ? 70 : 130, tile: 190, fade: 260, log: 1,
+          h0: 4.5, h1: 11.0, hp: 1.5, spray: [8, 10, 0.5],
+          // flat ground only: a trunk across a slope has one end in the air
+          form: [1.0, 1.0, 9.0, 24.0], pick: [0.24, 0.55, 0.12, 0.30],
+        });
+      }
       WOODY.forEach((w, i) => {
         const nT = Math.round(w.n * dens);
         const ti = scatterBand(nT, 0, 0, 3.2, 11.0, spec.seed * 5.7 + 191 + i * 313,
@@ -6783,7 +7177,7 @@ export class Surface {
           const u = (r + ti.A[k * 4 + 2] / 40) % 1;
           ti.B[k * 4 + 1] = w.h0 + (w.h1 - w.h0) * Math.pow(u, w.hp);
         }
-        const atlas = leafAtlas(w.key === 'scrub' ? 'scrub' : 'olive');
+        const atlas = leafAtlas(w.atlas || (w.key === 'scrub' ? 'scrub' : 'olive'));
         const bark = materialPair('bark');
         const tmat = new THREE.ShaderMaterial({
           vertexShader: TREE_VERT,
@@ -6795,6 +7189,9 @@ export class Surface {
               uFade: { value: w.fade }, uTileP: { value: w.tile },
               uForm: { value: new THREE.Vector4().fromArray(w.form) },
               uPick: { value: new THREE.Vector4().fromArray(w.pick) },
+              uLog: { value: w.log ? 1 : 0 },
+              // a fifth-opaque card loses its crown three mips in; a half-opaque one does not
+              uCovBoost: { value: w.covBoost ?? 0.06 },
               uSpray: { value: new THREE.Vector3().fromArray(w.spray) } }),
           side: THREE.DoubleSide,
           /* The leaf mask is an alpha test, and an alpha test without coverage
@@ -6879,6 +7276,109 @@ export class Surface {
       this.arches.name = 'arches';
       this.root.add(this.arches);
       this.disposables.push(ag, this.archMat);
+    }
+
+    /* ----------------------------------------------------------- monolith
+       One spire and a ring of shards, off the *other* shoulder from the
+       arch, so a landing site has a landmark each side and neither is dead
+       ahead. Only on worlds with an atmosphere: the Choir did not build in
+       vacuum here, and the seam wants air to bloom in. */
+    if (this.hasAir) {
+      const nM = 6;
+      const mA = new Float32Array(nM * 4), mB = new Float32Array(nM * 4);
+      const a0 = spec.seed * 2.399963 + 1.1 + 2.3;
+      const r0 = 235 + (spec.seed * 53) % 90;
+      const cx = Math.cos(a0) * r0, cz = Math.sin(a0) * r0;
+      const rr = (k) => { const x = Math.sin(spec.seed * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
+      mA[0] = cx; mA[1] = cz; mA[2] = spec.seed * 0.37 + 3.1; mA[3] = rr(1) * 6.283;
+      mB[0] = 34 + rr(2) * 10; mB[1] = 3.2 + rr(3) * 0.9; mB[2] = 0.05 + rr(4) * 0.06; mB[3] = 0.35 + rr(5) * 0.5;
+      for (let k = 1; k < nM; k++) {
+        const ang = rr(k * 7 + 1) * 6.283, dist = 14 + rr(k * 7 + 2) * 34;
+        mA[k * 4] = cx + Math.cos(ang) * dist; mA[k * 4 + 1] = cz + Math.sin(ang) * dist;
+        mA[k * 4 + 2] = spec.seed * 0.37 + 3.1 + k; mA[k * 4 + 3] = rr(k * 7 + 3) * 6.283;
+        mB[k * 4] = 5 + rr(k * 7 + 4) * 11; mB[k * 4 + 1] = 0.9 + rr(k * 7 + 5) * 1.1;
+        mB[k * 4 + 2] = 0.18 + rr(k * 7 + 6) * 0.45; mB[k * 4 + 3] = 0.3 + rr(k * 7 + 7) * 0.9;
+      }
+      this.monoMat = new THREE.ShaderMaterial({
+        vertexShader: MONO_VERT, fragmentShader: MONO_FRAG,
+        uniforms: Object.assign({}, FIELD_U, SHADE_U, pick('uC0', 'uC3', 'uTime'),
+          { uChoir: { value: new THREE.Color(0.75, 0.88, 0.48) } }),
+      });
+      const mg = monoGeom(48, 40);
+      mg.setAttribute('iA', new THREE.InstancedBufferAttribute(mA, 4));
+      mg.setAttribute('iB', new THREE.InstancedBufferAttribute(mB, 4));
+      mg.instanceCount = nM;
+      this.monolith = new THREE.Mesh(mg, this.monoMat);
+      this.monolith.frustumCulled = false;
+      this.monolith.name = 'monolith';
+      this.monolithAt = new THREE.Vector2(cx, cz);
+      this.root.add(this.monolith);
+      this.disposables.push(mg, this.monoMat);
+    }
+
+    /* ------------------------------------------------------------- flyers */
+    if (this.hasAir && veg > 0.30) {
+      const nB = 42;
+      const bp = new Float32Array(nB * 6 * 3), bb = new Float32Array(nB * 6 * 3);
+      // two triangles per bird: body tip, body tail, wing tip on each side
+      const tri = [[0, 0, 1], [0, 0, 0], [-1, 0, 1], [0, 0, 1], [0, 0, 0], [1, 0, 1]];
+      for (let i = 0; i < nB; i++) {
+        for (let v = 0; v < 6; v++) {
+          const o = (i * 6 + v) * 3;
+          bb[o] = i; bb[o + 1] = tri[v][0]; bb[o + 2] = tri[v][2];
+        }
+      }
+      const bg = new THREE.BufferGeometry();
+      bg.setAttribute('position', new THREE.BufferAttribute(bp, 3));
+      bg.setAttribute('aBird', new THREE.BufferAttribute(bb, 3));
+      // roost: over the treeline off the third shoulder, high enough to be sky
+      const ra = spec.seed * 2.399963 + 1.1 - 1.9;
+      const rrd = 190 + (spec.seed * 29) % 120;
+      this.flyerMat = new THREE.ShaderMaterial({
+        vertexShader: FLYER_VERT, fragmentShader: FLYER_FRAG,
+        side: THREE.DoubleSide,
+        uniforms: Object.assign({}, FIELD_U, SHADE_U, pick('uCamPos', 'uTime'), {
+          uRoost: { value: new THREE.Vector4(Math.cos(ra) * rrd, Math.sin(ra) * rrd, 55, 90) },
+        }),
+      });
+      this.flyers = new THREE.Mesh(bg, this.flyerMat);
+      this.flyers.frustumCulled = false;
+      this.flyers.name = 'flyers';
+      this.root.add(this.flyers);
+      this.disposables.push(bg, this.flyerMat);
+    }
+
+    /* -------------------------------------------------------------- motes */
+    if (this.hasAir) {
+      const nP = lo ? 1200 : 2600, box = 34;
+      const pp = new Float32Array(nP * 3), pr = new Float32Array(nP);
+      let st = (spec.seed * 1013904223) >>> 0;
+      const rnd = () => { st = (st * 1664525 + 1013904223) >>> 0; return st / 4294967296; };
+      for (let i = 0; i < nP; i++) {
+        pp[i * 3] = (rnd() - 0.5) * box; pp[i * 3 + 1] = (rnd() - 0.5) * box; pp[i * 3 + 2] = (rnd() - 0.5) * box;
+        pr[i] = rnd();
+      }
+      const pg = new THREE.BufferGeometry();
+      pg.setAttribute('position', new THREE.BufferAttribute(pp, 3));
+      pg.setAttribute('aRand', new THREE.BufferAttribute(pr, 1));
+      const wdir = spec.seed * 1.7;
+      this.moteMat = new THREE.ShaderMaterial({
+        vertexShader: MOTE_VERT, fragmentShader: MOTE_FRAG,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        uniforms: Object.assign({}, pick('uCamPos', 'uTime', 'uSunDir', 'uSunColor'), {
+          uBox: { value: box },
+          uWindV: { value: new THREE.Vector2(Math.cos(wdir), Math.sin(wdir)).multiplyScalar(1.1) },
+          uViewH: { value: 1080 },
+          // more in the air on a living world: pollen and seed; dust on a dead one
+          uMoteK: { value: 0.55 + veg * 0.9 },
+        }),
+      });
+      this.motes = new THREE.Points(pg, this.moteMat);
+      this.motes.frustumCulled = false;
+      this.motes.renderOrder = 6;
+      this.motes.name = 'motes';
+      this.root.add(this.motes);
+      this.disposables.push(pg, this.moteMat);
     }
 
     /* --------------------------------------------------------------- sky */
@@ -7149,6 +7649,7 @@ export class Surface {
     U.uSunDir.value.copy(sun);
     U.uCamPos.value.copy(ctx.camPos);
     U.uTime.value = ctx.time;
+    if (this.moteMat && ctx.viewH) this.moteMat.uniforms.uViewH.value = ctx.viewH;
     su.uSunColor.value.copy(ctx.sunColor);
     this.sky.position.copy(ctx.camPos);
 
