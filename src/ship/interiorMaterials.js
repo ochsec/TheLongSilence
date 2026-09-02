@@ -2127,6 +2127,35 @@ export function emissiveWeld() {
     _emWeld = stripLogDepth(new THREE.MeshBasicMaterial({
       vertexColors: true, toneMapped: true,
     }));
+    /* Indicator lamps flicker; strips do not. `aFlick` is written per vertex
+       by mergeStatic (nonzero only on small fixtures), so one material and
+       one clock give every LED in the ship its own irregular dip — a slow
+       breathing plus an occasional dropout — without a draw call each. The
+       clock is wall time read in onBeforeRender, which is the only place a
+       material with no owner can get one from. */
+    const prev = _emWeld.onBeforeCompile;
+    _emWeld.onBeforeCompile = function (shader, renderer) {
+      if (prev) prev.call(this, shader, renderer);
+      shader.uniforms.uFlickT = _emWeld.userData.uFlickT || (_emWeld.userData.uFlickT = { value: 0 });
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aFlick;\nuniform float uFlickT;\nvarying float vFlick;')
+        .replace('#include <color_vertex>', /* glsl */`
+          #include <color_vertex>
+          {
+            float ph = aFlick * 97.0;
+            float breathe = 0.5 + 0.5*sin(uFlickT*(1.3 + fract(aFlick*3.1)*2.4) + ph);
+            float drop = step(0.97, fract(sin(floor(uFlickT*7.0 + ph)*12.99)*43758.5));
+            vFlick = 1.0 - step(0.001, aFlick)*(0.12*breathe + 0.55*drop);
+          }`)
+      ;
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vFlick;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= vFlick;');
+    };
+    const prevKey = _emWeld.customProgramCacheKey;
+    _emWeld.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + '|emweld-flick'; };
+    _emWeld._logDepthHook = _emWeld.onBeforeCompile;   // setLogDepth: our wrapper is the installed hook
+    _emWeld.defaultAttributeValues = { ...(_emWeld.defaultAttributeValues || {}), aFlick: [0] };
   }
   return _emWeld;
 }

@@ -7,7 +7,7 @@ import { generateGalaxy, generateSystem, mulberry32 } from '../world/generate.js
 import { Planet } from '../world/Planet.js';
 import { Star } from '../world/Star.js';
 import { Dust } from '../world/Dust.js';
-import { CabinDust } from '../ship/CabinDust.js';
+import { CabinDust, makeVent } from '../ship/CabinDust.js';
 import { FoldTunnel } from '../gfx/FoldTunnel.js';
 import { LOGD_V_PARS, LOGD_V, LOGD_F_PARS, LOGD_F } from '../gfx/glsl/noise.js';
 import { AsteroidField } from '../world/Asteroids.js';
@@ -337,6 +337,10 @@ export class Game {
     this.cabinDust = new CabinDust(this.quality === 'low' ? 300 : 700);
     this.cabinDust.object.layers.set(INTERIOR_LAYER);
     this.interiorScene.add(this.cabinDust.object);
+    // a wisp of vapour off the flex hose coupling on the habitat's starboard wall
+    this.cabinDust.vent = makeVent(new THREE.Vector3(2.05 - 0.10, 0.56, 2.75), new THREE.Vector3(-1, 0.2, 0.1));
+    this.cabinDust.vent.layers.set(INTERIOR_LAYER);
+    this.interiorScene.add(this.cabinDust.vent);
 
     this.dust = new Dust(this.quality === 'low' ? 900 : 2400, 6.0);
     this.scene.add(this.dust.object);
@@ -2331,7 +2335,7 @@ export class Game {
       this.shineCabinLight.target.position.set(0, 1.0, -2.0);
     }
     this.cabinDust.update(dt, this.interiorCam, this.engine.renderer.domElement.height,
-      this.mode === 'exterior' ? 0 : 1);
+      this.mode === 'exterior' ? 0 : 1, this.canopyLight);
     // the volumetric pass reads the same camera and the same light
     const VOL = this.engine.post.volume;
     VOL.active = this.mode !== 'exterior' && !!(this.interiorRig && this.interiorRig.visible);

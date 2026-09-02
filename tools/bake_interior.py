@@ -81,9 +81,13 @@ def part(*names):
     """Concatenate Blender-side modules into one script. The socket execs each
        call in a fresh namespace, so nothing persists between calls and the
        whole dependency chain has to be sent every time."""
+    # Assigned, not setdefault: the Blender process keeps its environment
+    # between socket calls, so a default set by an earlier run from another
+    # checkout (a git worktree, say) would silently send this run's GLB and
+    # atlas into that checkout's public/models. It did, once.
     head = ('RES = 2048\nimport os\n'
-            'os.environ.setdefault("BAKE_OUT", %r)\n'
-            'os.environ.setdefault("BAKE_TMP", %r)\n' % (OUTDIR, TMP))
+            'os.environ["BAKE_OUT"] = %r\n'
+            'os.environ["BAKE_TMP"] = %r\n' % (OUTDIR, TMP))
     return head + ''.join(open(os.path.join(SRC, n)).read() for n in names)
 
 
@@ -115,7 +119,7 @@ def do_tiles():
 
 def do_kit():
     run(part('00_lib.py', '40_kit.py', '41_kit_props.py', '42_cockpit.py',
-             '50_assemble.py', '61_run_kit.py'))
+             '43_dressing.py', '50_assemble.py', '61_run_kit.py'))
     encode([('kit_ao', 88)])
 
 
