@@ -54,6 +54,11 @@ def build_assembly():
     masters['cp_overhead'] = overhead_panel()
     masters['cp_canopy'] = canopy_frame()
     masters['cp_stow'] = cockpit_stowage()
+    # ---- the clutter pass (43_dressing.py): cable runs, hoses, handrails,
+    #      soft bags, blankets, extinguisher, bottles, first aid, checklist,
+    #      headset, tape, placards, junction boxes, hooks.
+    for k, mk in DRESSING_MASTERS.items():
+        masters[k] = mk()
 
     # ---- chamfer every hard edge in the cockpit.
     #      Build emits face soup, so a Bevel modifier on its own does nothing:
@@ -178,6 +183,16 @@ def build_assembly():
     masters['port'].location = (HW - 0.02, 1.35, 4.30)
     masters['port'].rotation_euler = (0, -math.pi / 2, 0)
 
+    # dressing: the first placement of each master is the master's own
+    # transform, every further one is a duplicate that only bakes occlusion.
+    # Same numbers as Interior.js's DRESSING table, by construction.
+    placed = set()
+    for (k, x, y, z, ry) in dressing_placements(HW, CHW, DECK_Y):
+        if k not in placed:
+            masters[k].location = (x, y, z); masters[k].rotation_euler = (0, ry, 0)
+            placed.add(k)
+        else:
+            occ.append(dup(masters[k], x=x, y=y, z=z, ry=ry))
     # ---- occluders that are not part of the kit but shape its occlusion:
     #      the cockpit tub forward of the bulkhead and the aft end cap
     B = Build()

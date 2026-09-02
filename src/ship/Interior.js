@@ -481,7 +481,7 @@ export function buildInterior(assets = {}) {
     KIT_RUBBER: cp(M.rubber, 0.09, { detail: 1.1 }),
   };
   const CP_PIECES = new Set(['cp_tub', 'cp_coaming', 'cp_pedestal', 'cp_seat',
-    'cp_controls', 'cp_overhead', 'cp_canopy', 'cp_stow']);
+    'cp_controls', 'cp_overhead', 'cp_canopy', 'cp_stow', 'cp_loom']);
   const placeKit = (name, x, y, z, ry = 0) => {
     const parts = kit[name];
     if (!parts) return false;
@@ -1970,6 +1970,70 @@ export function buildInterior(assets = {}) {
     placeKit('pinboard', HW - 0.035, 1.62, 5.62, -Math.PI / 2);
     placeKit('helmet', -HW + 0.20, 1.585, 5.02, 0.62);
     placeKit('slates', HW - 0.115, 1.20, 3.02, -Math.PI / 2);
+    /* The clutter pass (tools/interior_bake/43_dressing.py). Cable runs
+       clamped along the walls with tape and junction boxes, a flex hose, a
+       handrail at every bay, soft bags, quilted blankets over the high
+       panels, an extinguisher, bottles in a rack, a first-aid box, a
+       checklist, a headset, velcro and tape, data plates. None of it is
+       load-bearing and all of it is evidence that people live here — which
+       the fittings alone never gave. Same table as dressing_placements() in
+       the bake, so the contact occlusion under each piece is its own. */
+    const P = Math.PI / 2;
+    const DRESSING = [
+      ['tray_l', CHW - 0.03, 1.85, -1.40, P],
+      ['conduit_box', CHW - 0.03, 1.50, -1.30, P],
+      ['handrail', CHW - 0.03, 1.02, -1.30, P],
+      ['extinguisher', CHW - 0.03, 0.95, -0.55, P],
+      ['checklist', CHW - 0.03, 1.30, -2.10, P],
+      ['hook_rag', CHW - 0.03, 1.55, -0.25, P],
+      ['blanket_b', CHW - 0.03, 1.40, 0.25, P],
+      ['tape_a', CHW - 0.03, 1.25, -1.75, P],
+      ['placard_a', CHW - 0.03, 1.62, -2.62, P],
+      ['tray_l', -CHW + 0.03, 1.85, -1.40, -P],
+      ['conduit_box', -CHW + 0.03, 1.50, 0.10, -P],
+      ['handrail', -CHW + 0.03, 1.02, -1.55, -P],
+      ['firstaid', -CHW + 0.03, 1.40, -1.75, -P],
+      ['breaker_panel', -CHW + 0.03, 1.25, -0.85, -P],
+      ['blanket', -CHW + 0.03, 1.72, -3.00, -P],
+      ['tape_b', -CHW + 0.03, 0.75, -1.20, -P],
+      ['placard_b', -CHW + 0.03, 1.72, -2.30, -P],
+      ['grate_c', 0.0, DECK_TOP, -2.78, P], ['grate_c', 0.0, DECK_TOP, -1.88, P],
+      ['grate_c', 0.0, DECK_TOP, -0.98, P], ['grate_c', 0.0, DECK_TOP, -0.08, P],
+      ['hazard', 0.0, 2.47, 0.405, 0.0], ['hazard', 0.0, 2.47, 0.795, Math.PI], ['hazard', 0.0, 2.47, -3.205, Math.PI],
+      ['tray_m', HW - 0.03, 1.95, 2.20, P], ['tray_s', HW - 0.03, 1.95, 5.95, P],
+      ['handrail', HW - 0.03, 0.92, 2.62, P], ['handrail', HW - 0.03, 0.92, 5.30, P],
+      ['flex_hose', HW - 0.03, 0.55, 3.20, P],
+      ['blanket', HW - 0.03, 1.62, 1.62, P], ['blanket_b', HW - 0.03, 1.55, 3.40, P],
+      ['blanket', HW - 0.03, 1.60, 6.75, P],
+      ['softbag_h', HW - 0.03, 0.85, 6.60, P],
+      ['tape_a', HW - 0.03, 1.10, 2.30, P],
+      ['placard_a', HW - 0.03, 1.98, 4.30, P],
+      ['checklist', HW - 0.03, 1.05, 3.45, P],
+      ['conduit_box', HW - 0.03, 1.55, 4.98, P],
+      ['rack', -HW + 0.03, DECK_TOP, 2.15, -P],
+      ['tray_m', -HW + 0.03, 1.95, 4.55, -P], ['tray_xs', -HW + 0.03, 1.95, 1.90, -P],
+      ['blanket', -HW + 0.03, 1.70, 3.75, -P], ['blanket', -HW + 0.03, 1.70, 4.60, -P],
+      ['blanket', -HW + 0.03, 1.70, 5.88, -P],
+      ['placard_b', -HW + 0.03, 1.98, 3.30, -P], ['placard_a', -HW + 0.03, 1.98, 5.02, -P],
+      ['headset', -HW + 0.03, 1.55, 2.72, -P],
+      ['tape_b', -HW + 0.17 + 0.15, 1.05, 3.30, -P], ['tape_a', -HW + 0.17 + 0.15, 0.60, 5.88, -P],
+      ['bottle_rack', -HW + 0.33, DECK_TOP, 6.62, -P],
+      ['softbag', 1.15, DECK_TOP, 2.55, 0.40],
+      ['softbag', -1.35, DECK_TOP, 6.85, -0.60],
+    ];
+    DRESSING.push(
+      ['cp_loom', 0.0, 0.0, 0.0, 0.0],
+      ['headset', 1.0, 2.30, -5.00, -P], ['checklist', -1.0, 2.20, -5.30, P],
+      ['duct', 0.0, 2.36, -3.90, 0.0],
+      ['cable_c', 1.05, 2.42, -4.35, P], ['cable_c', -1.05, 2.42, -4.35, -P],
+      ['blanket', 1.99, 1.55, -4.00, P], ['blanket', -1.99, 1.55, -4.00, -P],
+      ['handrail', 1.93, 1.35, -4.30, P], ['handrail', -1.93, 1.35, -4.30, -P],
+      ['placard_a', 1.99, 1.90, -3.75, P], ['placard_b', -1.99, 1.90, -3.75, -P],
+      ['tape_b', 1.99, 1.20, -3.70, P], ['tape_a', -1.99, 1.20, -3.70, -P],
+      ['hazard', 0.0, 2.47, -3.595, 0.0]);
+    for (const z of [1.15, 2.10, 3.05, 4.00, 4.95, 5.90]) DRESSING.push(['grate_h', 0.0, DECK_TOP, z, P]);
+    for (const z of [1.75, 3.75, 5.75]) { DRESSING.push(['duct', 0.95, 2.36, z, P]); DRESSING.push(['duct', -0.95, 2.36, z, P]); }
+    for (const [k, x, y, z, ry] of DRESSING) placeKit(k, x, y, z, ry);
   } else {
     for (let i = 0; i < 4; i++) {
       const z = 3.3 + i * 0.86;
@@ -2151,6 +2215,11 @@ function mergeStatic(root) {
       const col = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) { col[i * 3] = tint.r; col[i * 3 + 1] = tint.g; col[i * 3 + 2] = tint.b; }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      // small fixtures are indicator lamps and flicker; strips and panes hold
+      g.computeBoundingBox();
+      const bb = g.boundingBox, ext = Math.max(bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z);
+      const fl = new Float32Array(n).fill(ext < 0.05 ? 0.05 + Math.random() * 0.95 : 0);
+      g.setAttribute('aFlick', new THREE.BufferAttribute(fl, 1));
     }
     const mat = tint ? emissiveWeld() : child.material;
     const key = mat.uuid;
@@ -2164,7 +2233,14 @@ function mergeStatic(root) {
     const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
     if (!merged) { geos.forEach((g, i) => root.add(new THREE.Mesh(g, mat))); continue; }
     geos.forEach((g) => { if (g !== merged) g.dispose(); });
-    root.add(new THREE.Mesh(merged, mat));
+    const mesh = new THREE.Mesh(merged, mat);
+    if (mat.userData && mat.customProgramCacheKey && String(mat.customProgramCacheKey()).includes('emweld-flick')) {
+      mesh.onBeforeRender = () => {
+        const u = mat.userData.uFlickT || (mat.userData.uFlickT = { value: 0 });
+        u.value = (performance.now() * 0.001) % 3600;
+      };
+    }
+    root.add(mesh);
   }
 }
 

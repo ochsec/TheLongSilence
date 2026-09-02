@@ -22,7 +22,7 @@ im.file_format='PNG'; im.save(filepath=SP + '/tx_kit_ao.png')
 # wrote a PNG into BAKE_TMP and stopped, so `models/kit_ao.webp` was whatever
 # a previous hand-run had left there and every rebake since silently shipped a
 # stale occlusion atlas against fresh geometry.
-_wp = '/Users/anshu/Code/SpaceGame2/public/models/kit_ao.webp'
+_wp = os.path.join(OUT, 'kit_ao.webp')
 st.file_format='WEBP'; st.quality=90
 im.file_format='WEBP'; im.save(filepath=_wp)
 print('ao webp', os.path.getsize(_wp))
@@ -36,7 +36,7 @@ for k, ob in masters.items():
     select_only([ob], ob)
     bpy.ops.object.shade_auto_smooth(angle=math.radians(37))
 select_only(list(masters.values()), list(masters.values())[0])
-path = "/Users/anshu/Code/SpaceGame2/public/models/interior_kit.glb"
+path = os.path.join(OUT, "interior_kit.glb")
 # Draco. The kit is pure geometry -- no images ride in the GLB at all -- and
 # uncompressed float32 position/normal/uv is most of a 16 MB first load on a
 # browser game. Quantisation is the whole tuning: 14 bits of position over a
