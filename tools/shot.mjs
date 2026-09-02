@@ -43,7 +43,7 @@ const logs = [];
 page.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`));
 page.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}\n${e.stack || ''}`));
 
-await page.goto('http://localhost:5173/', { waitUntil: 'domcontentloaded' });
+await page.goto((process.env.GAME_URL || (process.env.GAME_URL || 'http://localhost:5173')) + '/', { waitUntil: 'domcontentloaded' });
 
 // wait for boot to finish
 try {

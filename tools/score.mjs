@@ -65,7 +65,7 @@ if (ARR === 'trailer' && !args.includes('--secs')) SECS = CUT.end + 0.30;
 
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage();
-await page.goto('http://localhost:5173/', { waitUntil: 'domcontentloaded' });
+await page.goto((process.env.GAME_URL || (process.env.GAME_URL || 'http://localhost:5173')) + '/', { waitUntil: 'domcontentloaded' });
 await page.waitForFunction(() => window.__game, { timeout: 120000 });
 
 const b64 = await page.evaluate(async ({ secs, arr, C }) => {

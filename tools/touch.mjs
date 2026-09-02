@@ -6,7 +6,7 @@ const browser = await chromium.launch({ headless: false,
 const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
 const page = await ctx.newPage();
 const errs = []; page.on('pageerror', e => errs.push(e.message));
-await page.goto('http://localhost:5173/', { waitUntil: 'domcontentloaded' });
+await page.goto((process.env.GAME_URL || (process.env.GAME_URL || 'http://localhost:5173')) + '/', { waitUntil: 'domcontentloaded' });
 await page.waitForFunction(() => { const b = document.getElementById('bootStart'); return b && !b.hidden; }, { timeout: 90000 });
 await page.tap('#bootStart');
 await page.waitForTimeout(1600);

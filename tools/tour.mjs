@@ -38,7 +38,7 @@ const logs = [];
 page.on('console', (m) => { if (m.type() === 'error') logs.push(m.text()); });
 page.on('pageerror', (e) => logs.push('[pageerror] ' + e.message));
 
-await page.goto('http://localhost:5173/', { waitUntil: 'domcontentloaded' });
+await page.goto((process.env.GAME_URL || (process.env.GAME_URL || 'http://localhost:5173')) + '/', { waitUntil: 'domcontentloaded' });
 await page.waitForFunction(() => { const b = document.getElementById('bootStart'); return b && !b.hidden; }, { timeout: 90000 });
 await page.click('#bootStart');
 await page.waitForTimeout(1600);

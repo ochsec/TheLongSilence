@@ -14,7 +14,7 @@ const browser = await chromium.launch({
 const page = await browser.newPage({ viewport: { width: 800, height: 500 } });
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));
 page.on('console', (m) => { if (m.type() === 'error') console.log('[err]', m.text().slice(0, 600)); });
-await page.goto('http://localhost:5173/', { waitUntil: 'domcontentloaded' });
+await page.goto((process.env.GAME_URL || (process.env.GAME_URL || 'http://localhost:5173')) + '/', { waitUntil: 'domcontentloaded' });
 
 const KIND = process.argv[2] || 'terran';
 await bootGame(page, {

@@ -42,7 +42,7 @@ const browser = await chromium.launch({
     '--autoplay-policy=no-user-gesture-required', '--hide-scrollbars'],
 });
 const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: DPR });
-await page.goto('http://localhost:5173/', { waitUntil: 'domcontentloaded' });
+await page.goto((process.env.GAME_URL || (process.env.GAME_URL || 'http://localhost:5173')) + '/', { waitUntil: 'domcontentloaded' });
 await bootGame(page, { setup: SEAT(PITCH), settle: 5000 });
 
 fs.mkdirSync(OUT, { recursive: true });

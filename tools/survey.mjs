@@ -240,7 +240,7 @@ page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') 
 page.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`));
 
 const Q = opt('q', null);
-await page.goto('http://localhost:5173/' + (Q ? '?q=' + Q : ''), { waitUntil: 'domcontentloaded' });
+await page.goto((process.env.GAME_URL || (process.env.GAME_URL || 'http://localhost:5173')) + '/' + (Q ? '?q=' + Q : ''), { waitUntil: 'domcontentloaded' });
 await bootGame(page);
 await page.waitForTimeout(1800);
 

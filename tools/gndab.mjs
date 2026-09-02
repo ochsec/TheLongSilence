@@ -56,7 +56,7 @@ const page = await browser.newPage({
 });
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));
 page.on('console', (m) => { if (m.type() === 'error') console.log('[err]', m.text()); });
-await page.goto('http://localhost:5173/', { waitUntil: 'domcontentloaded' });
+await page.goto((process.env.GAME_URL || (process.env.GAME_URL || 'http://localhost:5173')) + '/', { waitUntil: 'domcontentloaded' });
 await bootGame(page, { setup: '1' });
 
 const cases = opt('cases', 'base:').split(';').filter(Boolean);

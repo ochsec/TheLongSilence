@@ -26,7 +26,7 @@ const browser = await chromium.launch({
 const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DPR });
 const page = await ctx.newPage();
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));
-await page.goto('http://localhost:5173/' + (Q ? '?' + Q : ''), { waitUntil: 'domcontentloaded' });
+await page.goto((process.env.GAME_URL || (process.env.GAME_URL || 'http://localhost:5173')) + '/' + (Q ? '?' + Q : ''), { waitUntil: 'domcontentloaded' });
 await bootGame(page);
 await page.waitForTimeout(3000);
 await page.evaluate(`(()=>{ const g = window.__game;

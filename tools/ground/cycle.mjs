@@ -10,7 +10,7 @@ const browser = await chromium.launch({ headless: true, args: ['--use-angle=meta
 const page = await browser.newPage({ viewport:{width:1512,height:850}, deviceScaleFactor:+opt('dpr',2) });
 page.on('pageerror', e=>console.log('[pageerror]',e.message));
 page.on('console', m=>{ if(m.type()==='error') console.log('[err]',m.text()); });
-await page.goto('http://localhost:5173/', { waitUntil:'domcontentloaded' });
+await page.goto((process.env.GAME_URL || (process.env.GAME_URL || 'http://localhost:5173')) + '/', { waitUntil:'domcontentloaded' });
 await bootGame(page, { settle: 1500 });
 await page.evaluate(() => {
   const g=window.__game;

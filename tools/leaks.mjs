@@ -39,7 +39,7 @@ const browser = await chromium.launch({
 });
 const ctx = await browser.newContext({ viewport: { width: 900, height: 600 }, deviceScaleFactor: 1 });
 const page = await ctx.newPage();
-await page.goto('http://localhost:5173/', { waitUntil: 'domcontentloaded' });
+await page.goto((process.env.GAME_URL || (process.env.GAME_URL || 'http://localhost:5173')) + '/', { waitUntil: 'domcontentloaded' });
 await page.waitForFunction(() => {
   const b = document.getElementById('bootStart'); return b && !b.hidden;
 }, { timeout: 120000 });

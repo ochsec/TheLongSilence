@@ -23,7 +23,7 @@ const args = process.argv.slice(2);
 const cmd = args[0];
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const FPS = +opt('fps', 30), W = +opt('w', 1600), H = +opt('h', 900);
-const URL = opt('url', 'http://localhost:5173');
+const URL = opt('url', (process.env.GAME_URL || 'http://localhost:5173'));
 const TAG = opt('tag', 'new');
 const ONLY = opt('only', null);
 const OUT = 'shots/montage';
