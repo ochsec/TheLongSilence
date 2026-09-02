@@ -67,16 +67,19 @@ const SHOTS = [
       g.mode = 'walk'; g.player.mode = 'walk';
       g.pose({ kind: 'terran', dist: 1.35, phase: 50, elev: 8 });
       DECK_AIM(g);
-      g.player.pos.set(0.22, 0, -0.30); g.player.yaw = 0.0; g.player.pitch = 0.0;
+      g.player.pos.set(0.0, 0, -0.90); g.player.yaw = 0.0; g.player.pitch = 0.0;
     `,
+    /* Walkability (probe of _blocked/_halfWidthAt): the corridor is free for
+       x in [-0.75, 0.6]; the deck is open at z -4.0 and blocked across the
+       middle from z -4.5 forward by the seat (x 0.62, z -4.72) and console.
+       So: 3 m forward to z -4.0, a short side-step to port so the glass is
+       ahead rather than the seat back, stop, and lift the eyes. */
     drive: `
-      if (i > 8 && i < 112) K.hold('thrUp');
-      // drift to port so the glass, not the seat back, ends up ahead
-      if (i > 40 && i < 112) K.hold('yawL');
-      // a walker's head is never still: a slow wander while moving
-      if (i > 8 && i < 112) K.mouse(Math.sin(i * 0.09) * 1.6, Math.cos(i * 0.07) * 0.5);
-      // stopped: a beat, then lift the eyes into the glass
-      if (i >= 118 && i < 190) K.mouse(0.6, -1.5);
+      if (i > 8 && i < 62) K.hold('thrUp');
+      if (i > 30 && i < 42) K.hold('yawL');           // 0.7 m to port
+      if (i > 8 && i < 62) K.mouse(Math.sin(i * 0.09) * 1.4, Math.cos(i * 0.07) * 0.4);
+      if (i >= 70 && i < 130) K.mouse(0.5, -1.5);      // eyes up into the glass
+      if (i >= 150 && i < 200) K.mouse(-1.2, 0.0);     // and a slow look to port
     `,
   },
   {
@@ -88,19 +91,20 @@ const SHOTS = [
       g.mode = 'walk'; g.player.mode = 'walk';
       g.pose({ kind: 'terran', dist: 1.35, phase: 50, elev: 8 });
       DECK_AIM(g);
-      // starboard of the nav table, which stands on the centreline
-      g.player.pos.set(1.05, 0, 6.40); g.player.yaw = 0.0; g.player.pitch = -0.04;
+      // the port lane: the only way past the table and the crates is x in
+      // [-1.35, -1.2] between z 1.5 and 3.5 (walkability probe), and the aft
+      // starboard corner is the cargo net
+      g.player.pos.set(-1.28, 0, 6.20); g.player.yaw = 0.0; g.player.pitch = -0.04;
     `,
     /* Walking follows the look, so the head turns happen standing still:
-       walk past the table, stop and look left along the lockers and back
-       right past the port, then walk on to the deck with the planet ahead. */
+       down the port lane past the lockers and the table, stop short of the
+       corridor, look right across the habitat and back ahead to the deck. */
     drive: `
-      if (i > 6 && i < 72) K.hold('thrUp');
-      if (i > 6 && i < 72) K.mouse(Math.sin(i * 0.11) * 0.7, Math.cos(i * 0.08) * 0.3);
-      if (i >= 76 && i < 120) K.mouse(-9.0, 0.5);      // left, along the lockers
-      if (i >= 128 && i < 180) K.mouse(12.0, -0.5);    // right, past the port
-      if (i >= 186 && i < 224) K.mouse(-5.5, -0.2);    // and back to the bow
-      if (i >= 204) K.hold('thrUp');
+      if (i > 6 && i < 92) K.hold('thrUp');                       // 5 m to z 1.3
+      if (i > 6 && i < 92) K.mouse(Math.sin(i * 0.11) * 0.5, Math.cos(i * 0.08) * 0.3);
+      if (i >= 100 && i < 150) K.mouse(7.5, 0.4);      // right, across the habitat
+      if (i >= 160 && i < 205) K.mouse(-5.0, -0.4);    // back toward the bow
+      if (i >= 205 && i < 260) K.mouse(-0.6, -0.15);
     `,
   },
   {
@@ -115,6 +119,9 @@ const SHOTS = [
       DECK_AIM(g, 0.10);   // lower in the glass: the console has to stay in frame
       const st = g.interior.stations.find((x) => x.id === 'seat');
       g.player.pos.set(st.pos.x + 0.05, 0, st.pos.z + 0.55); g.player.yaw = 0.0; g.player.pitch = -0.05;
+      // the station in reach is resolved during update, so step once before
+      // pressing E or interact() finds nothing and the player walks instead
+      window.__step();
       g.interact();
     `,
     drive: `
@@ -212,6 +219,43 @@ const SHOTS = [
     `,
   },
 ];
+
+/* trace: play a shot's drive without recording and print where the player
+   actually is every half second. A walk that is blocked by a crate shows up
+   here as a position that stops changing; it does not show up in three
+   frames pulled from the clip. Run it before recording any walked shot. */
+async function trace() {
+  const browser = await chromium.launch({ headless: true,
+    args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--hide-scrollbars'] });
+  const page = await browser.newPage({ viewport: { width: 800, height: 450 }, deviceScaleFactor: 1 });
+  await page.goto(`${URL}/?record=${FPS}`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => { const b = document.getElementById('bootStart'); return b && !b.hidden; }, null, { timeout: 240000 });
+  await page.evaluate(() => document.getElementById('bootStart').click());
+  await page.waitForTimeout(800);
+  await page.evaluate(() => { for (let i = 0; i < 240; i++) window.__step(); });
+  for (const shot of SHOTS) {
+    if (ONLY && !shot.name.includes(ONLY)) continue;
+    await page.evaluate(new Function('g', `const DECK_AIM = ${DECK_AIM}; return (async () => {${shot.setup}})()`),
+      await page.evaluateHandle(() => window.__game));
+    await page.evaluate(() => { for (let i = 0; i < 90; i++) window.__step(); });
+    const n = Math.round(shot.secs * FPS);
+    console.log(shot.name);
+    for (let i = 0; i < n; i++) {
+      const row = await page.evaluate(([src, i, n]) => {
+        const g = window.__game, inp = g.input;
+        inp.keys.clear();
+        const K = { hold: (a) => inp.keys.add(a), tap: (c) => inp.pressed.add('code:' + c),
+          mouse: (dx, dy) => { inp._mdx += dx; inp._mdy += dy; } };
+        new Function('g', 'i', 'n', 'K', src)(g, i, n, K);
+        window.__step();
+        const p = g.player.pos;
+        return `t=${(i / 30).toFixed(1)} pos=(${p.x.toFixed(2)}, ${p.z.toFixed(2)}) yaw=${g.player.yaw.toFixed(2)} pitch=${g.player.pitch.toFixed(2)} mode=${g.player.mode} keys=${[...inp.keys].join('+')}`;
+      }, [shot.drive, i, n]);
+      if (i % 15 === 0) console.log('  ' + row);
+    }
+  }
+  await browser.close();
+}
 
 async function record() {
   const browser = await chromium.launch({
@@ -320,5 +364,6 @@ im.save(${JSON.stringify(file)})`]);
 }
 
 if (cmd === 'record') await record();
+else if (cmd === 'trace') await trace();
 else if (cmd === 'compose') compose();
 else console.log('usage: montage.mjs record|compose');
