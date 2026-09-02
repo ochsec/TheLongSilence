@@ -853,13 +853,43 @@ float plumeSeg(vec3 A, float len, float rad, vec3 P, vec3 N){
  *                    plume — { power: <uniform>, at: [[x,y,z]…], len, rad,
  *                              col: [r,g,b], gain } drive glow, ship space
  */
+/* ------------------------------------------------------- the plating set
+   Everything the plate law above draws is *structure*: where a joint is,
+   which plate it is, what was bolted over it. What it could never draw is the
+   photographic micro-structure between the joints — the brushed grain of the
+   sheet, the orange-peel of the paint, rows of flush rivets on a doubler, a
+   countersunk access panel, tape lines, handling scuffs — because none of
+   that is a function anybody can write. It is a photograph. So it is one:
+   tools/gen_hullplate.py asks the image model for a flat-lit tile of painted
+   spacecraft skin and matlib derives height, normal, roughness and occlusion
+   from it (registration by construction). Sampled triplanar in ship space
+   under the plate law, so a seam the law cuts still falls across it.
+
+   RGBA: _a is albedo (normalised to a mean of 0.5, so it multiplies) with
+   height in alpha; _n is normal.xy, roughness, occlusion in alpha. Both
+   alphas are stored in [0.5, 1] and decode with a*2-1. */
+let _plate = null;
+export function hullPlate() {
+  if (_plate) return _plate;
+  const ld = new THREE.TextureLoader();
+  const set = (t, srgb) => {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.anisotropy = 8;
+    return t;
+  };
+  _plate = { a: set(ld.load('models/hull_plate_a.webp'), true) };
+  return _plate;
+}
+export const HULL_PLATE_TILE = 3.0;   // metres per repeat, see gen_hullplate.py
+
 export function dress(mat, o = {}) {
   const plate = (o.plate ?? 2.2);
   const soot = (o.soot ?? 0.5);
   const bleach = (o.bleach ?? 0.7);
   const livery = (o.livery ?? 0.0);
   const glare = (o.glare ?? (livery > 0 ? 0.82 : 0.55));
-  const edge = (o.edge ?? 0.35);
+  const edge = (o.edge ?? 0.45);
   const f90 = (o.grazeF90 ?? 0.08);
   const brushed = (o.brushed ?? 0.5);
   const rivet = (o.rivet ?? 1.0);
@@ -883,6 +913,7 @@ export function dress(mat, o = {}) {
 
   mat.onBeforeCompile = (shader) => {
     bindLight(shader);
+    shader.uniforms.uPlateA = { value: hullPlate().a };
 
     let decalDecl = '', decalCode = '';
     if (marks && marks.length) {
@@ -922,7 +953,8 @@ ${seg}
       .replace('#include <begin_vertex>', HULL_VERT_HOOK);
 
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + HULL_PARS + LIGHT_DECL + decalDecl + plumeDecl)
+      .replace('#include <common>', '#include <common>\n' + HULL_PARS + LIGHT_DECL + decalDecl + plumeDecl
+        + '\nuniform sampler2D uPlateA;\n')
       .replace('#include <lights_physical_fragment>',
         MATTE_HOOK.replace('MATTE_F90', f90.toFixed(3))
           .replace('MATTE_MIN', matteMin.toFixed(3)))
@@ -949,9 +981,33 @@ ${seg}
            faded out by hand at the size it stops being resolvable, or it comes
            back as a dotted white fringe on every truss member and plate edge. */
         float hullToothQ = 0.5, hullBrushQ = 0.5, hullDet = 1.0;
+        float hullTexR = 0.0, hullTexOcc = 1.0;
 ${decalCode ? '        float hullInk = 0.0;' : ''}
         {
           float mpp = max(length(fwidth(vShipPos)), 1e-6);   // metres per pixel
+          /* ---- the photographed skin, triplanar in ship space. Gated on the
+             projected size of one plate feature: a rivet row that has gone
+             under a pixel is not detail, and the six fetches are not free. */
+          vec4 texA = vec4(0.5, 0.5, 0.5, 0.5), texN = vec4(0.5, 0.5, 0.5, 1.0);
+          float texK = hullLod(0.36, mpp);
+          if (texK > 0.004) {
+            vec3 tw = vShipNrm*vShipNrm; tw *= tw;
+            tw /= (tw.x + tw.y + tw.z + 1e-5);
+            vec3 tp = vShipPos * 0.3333;
+            vec2 uvx = tp.zy + vec2(0.31, 0.07), uvy = tp.xz + vec2(0.53, 0.29), uvz = tp.xy + vec2(0.11, 0.61);
+            texA = texture2D(uPlateA, uvx)*tw.x + texture2D(uPlateA, uvy)*tw.y + texture2D(uPlateA, uvz)*tw.z;
+            texA = mix(vec4(0.5, 0.5, 0.5, 0.5), texA, texK);
+          }
+          /* Roughness and occlusion are read off the one texture rather than a
+             second: a gap or a pit (low) is raw and dusty, a rivet crown or a
+             doubler face (high) is handled and burnished, and dark paint is
+             dirt, which is matte. The second sampler put the hull shader over
+             the texture-unit limit and every dressed surface went black with
+             no compile error anywhere -- one unit is the budget. */
+          float texH = texA.a*2.0 - 1.0;
+          float texLum = dot(texA.rgb, vec3(0.333));
+          hullTexR = ((0.5 - texLum)*0.9 - texH*0.6) * texK;
+          hullTexOcc = clamp(1.0 + min(texH, 0.0)*1.6*texK, 0.45, 1.0);
           /* Plate size is not one number. It already varies by surface class —
              a barrel is plated to its radius, a flank finer than a deck — but
              within a class it was one grid over the whole ship, and at 1:1 that
@@ -1104,7 +1160,7 @@ ${decalCode ? '        float hullInk = 0.0;' : ''}
           // radiator face has to stay the brightest thing on the hull and a
           // drive shroud is allowed to be filthy — one grime layer, but not one
           // amount of it.
-          drip = clamp(drip*1.30 + pool*0.34, 0.0, 1.0) * ${(0.34 + 0.66 * soot).toFixed(3)};
+          drip = clamp(drip*1.75 + pool*0.45, 0.0, 1.0) * ${(0.34 + 0.66 * soot).toFixed(3)};
           hullDrip = drip;
 
           // The groove itself: dark, and dirtier than the plate face. The lip
@@ -1119,14 +1175,18 @@ ${decalCode ? '        float hullInk = 0.0;' : ''}
              one for the batch of panels around it — so the drum reads as
              sections of plate rather than as static. */
           float batch = hHash(vec3(floor(vShipPos.z*${(0.18 / plate).toFixed(4)}), 5.5, 1.9));
-          diffuseColor.rgb *= 0.80 + 0.38*sm.z;
-          diffuseColor.rgb *= 0.90 + 0.20*batch;
+          diffuseColor.rgb *= 0.66 + 0.64*sm.z;
+          diffuseColor.rgb *= 0.82 + 0.36*batch;
           // and some panels were replaced later than others, so they are less
           // chalked and a shade colder than the paint around them
           diffuseColor.rgb = mix(diffuseColor.rgb,
                                  diffuseColor.rgb*vec3(0.86,0.92,1.02),
                                  smoothstep(0.72, 0.94, sm.z));
-          diffuseColor.rgb *= 0.74 + blotch*0.44;
+          // the photographed skin: mean 0.5, so it multiplies without shifting
+          // the paint's own value; held to about half strength so the plate
+          // law's own seams still lead
+          diffuseColor.rgb *= mix(vec3(1.0), texA.rgb*2.0, 0.88);
+          diffuseColor.rgb *= 0.64 + blotch*0.62;
           diffuseColor.rgb *= 0.90 + tooth*0.20;
           diffuseColor.rgb *= 1.0 - grime*0.55 - drip*0.22;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.026,0.024,0.023), grime*0.42);
@@ -1164,6 +1224,7 @@ ${decalCode ? '        float hullInk = 0.0;' : ''}
           // indirect light can reach.
           hullCav = clamp(1.0 - pl*0.50 - px*0.18 - grime*0.20 - drip*0.20 - occ*0.58
                               - door*0.22, 0.08, 1.0);
+          hullCav *= hullTexOcc;
 ${decalCode ? /* glsl */`
           // ---- markings.  Painted on top of the weathering and then worn back
           // into it, so a stencil sits in the paint instead of floating over it.
@@ -1250,6 +1311,9 @@ ${edge > 0.001 ? /* glsl */`
              at every frame. The streak octave is already in hand and is
              squashed *across* the hull, which is the axis a plate bows on. */
           hgt += (streak - 0.5)*0.030 + (mottle - 0.5)*0.011;
+          // the photographed relief: doublers, rivet rows, panel gaps, at the
+          // few millimetres they were derived at (gen_hullplate RELIEF)
+          hgt += (texA.a*2.0 - 1.0)*0.0115;
 
           /* A lap joint. Plates overlap; the sheet on one side of a seam
              stands a few millimetres proud of the one on the other, and that
@@ -1351,6 +1415,7 @@ ${edge > 0.001 ? /* glsl */`
                    // a dirty streak is dust held on paint, and dust is matte:
                    // without this the grime reads as a dark *polish*
                    + hullDrip*0.30
+                   + hullTexR*0.55
                    + hullAft*${soot.toFixed(2)}*0.20;
           roughnessFactor = clamp(roughnessFactor + dr*grit, rMin, 1.0);
           /* Worn-through alloy is the only hard highlight left on the ship, so

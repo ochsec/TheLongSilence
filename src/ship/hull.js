@@ -496,7 +496,7 @@ export function buildHull() {
   const paint = dress(new THREE.MeshStandardMaterial({
     color: 0x8e8d86, metalness: 0.04, roughness: 0.74, envMapIntensity: 0.85,
   }), {
-    plate: 2.4, bleach: 0.85, soot: 0.55, livery: 0, glare: 0.82, edge: 0.24,
+    plate: 2.4, bleach: 1.0, soot: 0.80, livery: 0, glare: 0.82, edge: 0.42,
     brushed: 0.35, frame: 1, marks: MARKS_PAINT, plume: drive,
   });
 
@@ -511,7 +511,7 @@ export function buildHull() {
   const paintBig = dress(new THREE.MeshStandardMaterial({
     color: 0x8e8d86, metalness: 0.04, roughness: 0.74, envMapIntensity: 0.85,
   }), {
-    plate: 3.7, bleach: 0.85, soot: 0.55, livery: 0, glare: 0.82, edge: 0.24,
+    plate: 3.7, bleach: 1.0, soot: 0.80, livery: 0, glare: 0.82, edge: 0.42,
     brushed: 0.35, frame: 1, marks: MARKS_PAINT, plume: drive,
   });
   /* `marks` is not optional here, and finding that out cost a wordmark: the
@@ -523,7 +523,7 @@ export function buildHull() {
   const paintFine = dress(new THREE.MeshStandardMaterial({
     color: 0x8b8a83, metalness: 0.05, roughness: 0.72, envMapIntensity: 0.85,
   }), {
-    plate: 1.15, bleach: 0.80, soot: 0.55, livery: 0, glare: 0.82, edge: 0.30,
+    plate: 1.15, bleach: 0.95, soot: 0.80, livery: 0, glare: 0.82, edge: 0.48,
     brushed: 0.35, rivet: 1.15, frame: 1, marks: MARKS_PAINT, plume: drive,
   });
 
