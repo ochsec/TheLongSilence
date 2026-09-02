@@ -2325,6 +2325,11 @@ export class Game {
     }
     this.cabinDust.update(dt, this.interiorCam, this.engine.renderer.domElement.height,
       this.mode === 'exterior' ? 0 : 1);
+    // the volumetric pass reads the same camera and the same light
+    const VOL = this.engine.post.volume;
+    VOL.active = this.mode !== 'exterior' && !!(this.interiorRig && this.interiorRig.visible);
+    VOL.camera = this.interiorCam;
+    VOL.light = this.canopyLight;
     /* The flight controls move. The sidestick follows the pitch and roll
        commands, the throttle levers follow the throttle, the pedals the yaw —
        small angles, sprung, so a hand on the stick reads as a hand on the

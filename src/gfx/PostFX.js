@@ -630,6 +630,79 @@ void main(){
 }
 `;
 
+/* Volumetric light in the cabin.
+
+   A room full of dust shows the light that crosses it, and a cabin whose air
+   is perfectly clear is a render however good its surfaces are. This marches
+   the camera ray through a thin haze and, at every step, asks the canopy sun's
+   shadow map whether that point is lit — so the shafts that come through the
+   glazing are cut by the frame's bars and by everything standing in them, and
+   they sweep as the hull turns. A second, unshadowed term is the ambient haze
+   the practicals light: it softens the far end of the corridor and gives the
+   coves a glow that sits in the air rather than on the ceiling.
+
+   Half resolution, twenty steps with a per-pixel Bayer offset so the steps
+   never line up into bands, depth-limited so nothing is drawn through walls,
+   and added into the HDR target before the bloom chain so the shafts bloom.
+   The shadow map is three's own depth texture with a compare function, so a
+   single texture() returns visibility. */
+const VOLUME_FRAG = /* glsl */`
+precision highp float;
+uniform sampler2D tLin;          // linear view depth, half res
+uniform sampler2DShadow tShadow; // the canopy sun's depth map (compare mode)
+uniform mat4  uCamWorld;         // interior camera matrixWorld
+uniform mat4  uShadowMat;        // world -> shadow uv/z
+uniform vec2  uProj;             // tan(fov/2) * (aspect, 1)
+uniform vec3  uSunDir;           // toward the sun, world (cabin) space
+uniform vec3  uSunCol;           // sun colour * intensity
+uniform vec3  uHazeCol;          // the practicals' haze
+uniform float uDensity;
+uniform float uReach;            // metres marched at most
+uniform float uSunK;             // 0..1: how much the sun term is on
+varying vec2 vUv;
+
+float bayer4(vec2 p){
+  ivec2 q = ivec2(mod(p, 4.0));
+  int i = q.x + q.y*4;
+  const int M[16] = int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);
+  return float(M[i])/16.0;
+}
+
+void main(){
+  float zEnd = texture2D(tLin, vUv).r;
+  if(zEnd <= 0.0) zEnd = uReach;
+  float zMax = min(zEnd, uReach);
+  vec2 ndc = vUv*2.0 - 1.0;
+  vec3 dirV = normalize(vec3(ndc*uProj, -1.0));
+  vec3 camPos = uCamWorld[3].xyz;
+  vec3 dirW = normalize((uCamWorld*vec4(dirV, 0.0)).xyz);
+  // depth is along -z; the ray length to reach depth z is z / -dirV.z
+  float tEnd = zMax/max(-dirV.z, 0.05);
+  const int N = 20;
+  float dt = tEnd/float(N);
+  float jit = bayer4(gl_FragCoord.xy);
+  float mu = dot(dirW, uSunDir);
+  // Henyey-Greenstein toward the light, g 0.55: dust scatters forward
+  float g = 0.55;
+  float ph = (1.0 - g*g)/(4.0*3.14159*pow(1.0 + g*g - 2.0*g*mu, 1.5));
+  float sun = 0.0, haze = 0.0;
+  for(int i = 0; i < N; i++){
+    float t = (float(i) + jit)*dt;
+    vec3 wp = camPos + dirW*t;
+    // the haze is denser near the deck and thins toward the ceiling
+    float dens = uDensity*(0.65 + 0.55*clamp(1.0 - (wp.y - 0.2)/2.4, 0.0, 1.0));
+    vec4 sc = uShadowMat*vec4(wp, 1.0);
+    float vis = 0.0;
+    if(sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0 && sc.z < 1.0)
+      vis = texture(tShadow, vec3(sc.xy, sc.z - 0.0012));
+    sun  += vis*dens*dt;
+    haze += dens*dt;
+  }
+  vec3 col = uSunCol*sun*ph*uSunK*1.6 + uHazeCol*haze*0.10;
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
 // Luminance reduction chain feeding eye adaptation.
 //
 // The metric has to serve two scenes that differ by two orders of magnitude in
@@ -1341,7 +1414,26 @@ export class PostFX {
 
     this.blurMips = [];
     this.streakRT = [];
-    this.enabled = { streak: quality !== 'low', flare: true, fxaa: true, ao: true };
+    this.enabled = { streak: quality !== 'low', flare: true, fxaa: true, ao: true, volume: quality !== 'low' };
+    /* The cabin's volumetric pass. Armed per frame by the game with the
+       interior camera and the canopy light; inert until it is. */
+    this.volume = {
+      active: false, camera: null, light: null,
+      sunCol: new THREE.Color(), hazeCol: new THREE.Color(0.9, 0.86, 0.80), density: 0.020, reach: 14,
+    };
+    this.mat.volume = this._mat(VOLUME_FRAG, {
+      tLin: COMMON_UNIFORM_TEX(), tShadow: { value: null },
+      uCamWorld: { value: new THREE.Matrix4() }, uShadowMat: { value: new THREE.Matrix4() },
+      uProj: { value: new THREE.Vector2(1, 1) }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+      uSunCol: { value: new THREE.Color() }, uHazeCol: { value: new THREE.Color() },
+      uDensity: { value: 0.04 }, uReach: { value: 14 }, uSunK: { value: 0 },
+    });
+    this.mat.volAdd = this._mat(/* glsl */`
+      precision highp float; uniform sampler2D tSrc; varying vec2 vUv;
+      void main(){ gl_FragColor = vec4(texture2D(tSrc, vUv).rgb, 1.0); }`,
+      { tSrc: COMMON_UNIFORM_TEX() });
+    this.mat.volAdd.blending = THREE.AdditiveBlending;
+    this.mat.volAdd.transparent = true;
     /* Radius as a fraction of frame height, which is what makes it an *angle*
        rather than a distance — see AO_FRAG. Nine per cent of the frame is a
        room-corner scale: at two metres it is about eighteen centimetres, which
@@ -1455,6 +1547,9 @@ export class PostFX {
       minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
     });
 
+    this.volRT?.dispose();
+    this.volRT = makeRT(aw, ah, { type: THREE.HalfFloatType });
+
     this.aoRT?.forEach((m) => m.dispose());
     this.aoRT = [
       makeRT(aw, ah, { type: THREE.UnsignedByteType }),
@@ -1562,6 +1657,32 @@ export class PostFX {
     const M = this.mat;
     const autoClearPrev = r.autoClear;
     r.autoClear = true;
+
+    // ---- cabin volumetrics: march the canopy sun's shadow map through haze
+    const V = this.volume;
+    if (this.enabled.volume && V.active && V.camera && V.light && V.light.shadow.map
+        && V.light.shadow.map.depthTexture && this.linRT) {
+      const u = M.volume.uniforms;
+      const cam = V.camera;
+      u.tLin.value = this.linRT.texture;
+      u.tShadow.value = V.light.shadow.map.depthTexture;
+      u.uCamWorld.value.copy(cam.matrixWorld);
+      u.uShadowMat.value.copy(V.light.shadow.matrix);
+      const ty = Math.tan(THREE.MathUtils.degToRad(cam.fov) * 0.5);
+      u.uProj.value.set(ty * cam.aspect, ty);
+      u.uSunDir.value.copy(V.light.position).sub(V.light.target.position).normalize();
+      u.uSunCol.value.copy(V.light.color).multiplyScalar(V.light.intensity);
+      u.uHazeCol.value.copy(V.hazeCol);
+      u.uDensity.value = V.density;
+      u.uReach.value = V.reach;
+      u.uSunK.value = V.light.intensity > 0.02 ? 1 : 0;
+      this._blit(M.volume, this.volRT);
+      // add it into the scene before the bloom chain sees it
+      M.volAdd.uniforms.tSrc.value = this.volRT.texture;
+      r.autoClear = false;
+      this._blit(M.volAdd, this.hdr);
+      r.autoClear = true;
+    }
 
     // ---- ambient occlusion, half res, then blurred along each axis
     if (this.enabled.ao) {

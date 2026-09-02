@@ -539,7 +539,9 @@ vec3 albedoOf(vec3 d, float h, float mask, float mtnv, float rivv){
     // The banding was here but far too weak to survive the blotch layers at
     // the bottom of this function, so every continent came out one colour.
     float warmth = 1.0 - lat*lat*1.62;
-    warmth -= above*0.70;
+    // 0.42, not 0.70: at 0.70 every cordillera and plateau fell below the
+    // permanent-cap threshold and the continents baked as one white swirl
+    warmth -= above*0.42;
     warmth += (biome - 0.5)*0.22;
     warmth = clamp(warmth, 0.0, 1.0);
 
@@ -618,10 +620,10 @@ vec3 albedoOf(vec3 d, float h, float mask, float mtnv, float rivv){
     col = mix(mix(uC2, vec3(0.185, 0.160, 0.115), 0.40), col, smoothstep(0.0, 0.010, above));
 
     // ---- snow and ice ---------------------------------------------------
-    float snowLine = 0.74 - uIce*0.20 - lat*lat*0.42;
+    float snowLine = 0.90 - uIce*0.22 - lat*lat*0.46;
     float snow = smoothstep(snowLine, snowLine + 0.10, above + (grain-0.5)*0.09);
     // permanent cap where it is simply never warm
-    snow = max(snow, smoothstep(0.16, 0.03, warmth));
+    snow = max(snow, smoothstep(0.11, 0.02, warmth));
     col = mix(col, uCPolar, clamp(snow, 0.0, 1.0)*land);
 
     // ---- water ----------------------------------------------------------

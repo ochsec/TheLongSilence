@@ -1195,7 +1195,7 @@ export function buildInterior(assets = {}) {
      colour stays close to neutral — a saturated blue bounce on cool-grey
      panels, under a grade that already pushes shadows toward teal, compounds
      into a cabin moulded out of one piece of plastic. */
-  const bounce = new THREE.HemisphereLight(0xaab2b6, 0x8a6a4c, 0.70);
+  const bounce = new THREE.HemisphereLight(0xffe2c4, 0x4c5f78, 0.34);
   bounce.layers.set(INTERIOR_LAYER);
   add(bounce);
 
@@ -1222,7 +1222,7 @@ export function buildInterior(assets = {}) {
      Level is nearly free either way — zeroing both moved the corridor's median
      four levels out of 255, because auto-exposure normalises the room inside a
      second — so this is a ratio change, not a dimming. */
-  const amb = new THREE.AmbientLight(0xbdb2a2, 0.14);
+  const amb = new THREE.AmbientLight(0xbdb2a2, 0.05);
   amb.layers.set(INTERIOR_LAYER);
   add(amb);
 

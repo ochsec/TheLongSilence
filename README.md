@@ -153,6 +153,13 @@ already built (gear, radiator vanes, dish, lamps, plumes), and surfaces the
 lot with the same position-driven plating, bleach, soot and decals, baking
 occlusion from the geometry after load. No textures ship with the hull.
 
+**The cabin air is a medium.** A half-resolution volumetric pass marches the
+canopy sun's shadow map through a thin haze, so the light that comes in
+through the glazing is visible as shafts cut by the frame, and the practicals
+glow in the air rather than only on the ceiling (`PostFX` VOLUME_FRAG). The
+panels are bone and pale grey over a dark deck, lit warm from above and cool
+from below.
+
 **The cabin is lit by what is outside it.** The star reaches the flight deck
 through the canopy as a shadow-casting light whose map is rebuilt only when the
 hull has turned, so the canopy frame's bars sweep the console as you bank; the

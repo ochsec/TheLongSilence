@@ -1810,7 +1810,7 @@ export function makeInteriorMaterials(assets = {}) {
      that the graphite family below reads as a different substance rather than
      as the same one in shadow. */
   M.panel = dressInterior(std({
-    color: 0x827b70, metalness: 0.0, roughness: 0.86, envMapIntensity: 0.14,
+    color: 0xbfb7a6, metalness: 0.0, roughness: 0.84, envMapIntensity: 0.16,
   }), {
     tex, set: 'panel', wear: 0.75, grime: 0.55, bump: 1.0, bare: 0.45,
     dust: 0.6, hands: 0.35, edgeTint: [0.72, 0.73, 0.75],
@@ -1820,7 +1820,7 @@ export function makeInteriorMaterials(assets = {}) {
 
   // hull shell behind the panelling: rawer, cooler and a shade greener
   M.hull = dressInterior(std({
-    color: 0x6c716c, metalness: 0.0, roughness: 0.90, envMapIntensity: 0.12,
+    color: 0x9da09a, metalness: 0.0, roughness: 0.88, envMapIntensity: 0.14,
   }), {
     tex, set: 'panel', wear: 0.9, grime: 0.7, bump: 1.1, bare: 0.5,
     dust: 0.7, hands: 0.25, edgeTint: [0.66, 0.69, 0.72],
