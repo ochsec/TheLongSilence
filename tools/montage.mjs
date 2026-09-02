@@ -154,9 +154,10 @@ const SHOTS = [
     `,
     drive: `
       if (i > 5 && i < 275) K.hold('thrUp');
-      if (i > 40 && i < 150) K.hold('rollL');
-      K.stick(3.2 * K.env(30, 190, 24), -0.9 * K.env(110, 210, 20));
-      K.stick(1.2 * K.env(220, 300, 20), 1.6 * K.env(215, 295, 20));
+      if (i > 40 && i < 150) K.hold('rollR');
+      // bank toward the limb (it sits ahead-left), then ease out and pull
+      K.stick(-3.2 * K.env(30, 190, 24), -0.9 * K.env(110, 210, 20));
+      K.stick(-1.0 * K.env(220, 300, 20), 1.6 * K.env(215, 295, 20));
     `,
   },
   {
