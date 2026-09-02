@@ -541,6 +541,44 @@ def coverall(name):
     return B.obj(name)
 
 
+def sconce(name):
+    """Wall sconce: a cast wall plate, a lathed housing with a rolled rim and a
+       hood over the lens slot, and the conduit gland feeding it. The three of
+       these are what the habitat is lit by at eye level and they were two
+       boxes and two glowing slabs. Built facing -Z on its wall plate at z 0,
+       like the wallbox, so the same placement rotation seats it."""
+    B = Build()
+    DK, RAIL, AC = MI['KIT_DARK'], MI['KIT_RAIL'], MI['KIT_ACCENT']
+    # wall plate with rounded corners, bolted
+    rbox(B, -0.075, -0.19, -0.014, 0.075, 0.19, 0.0, DK, r=0.018, n=4)
+    for (bx, by) in ((-0.055, -0.165), (0.055, -0.165), (-0.055, 0.165), (0.055, 0.165)):
+        lathe(B, (bx, by, -0.014), (0.0, 0.0, -1.0), [(0.0, 0.0), (0.007, 0.0), (0.007, 0.004), (0.004, 0.006), (0.0, 0.006)], RAIL, seg=8)
+    # housing: a lathed drum on the plate, flaring to a rolled rim, nose closed by the hood
+    lathe(B, (0.0, 0.0, -0.014), (0.0, 0.0, -1.0),
+          [(0.0, 0.0), (0.052, 0.0), (0.060, 0.012), (0.066, 0.040), (0.070, 0.072),
+           (0.078, 0.084), (0.078, 0.092), (0.070, 0.096), (0.062, 0.096), (0.0, 0.096)], DK, seg=20)
+    # accent band round the drum
+    lathe(B, (0.0, 0.0, -0.050), (0.0, 0.0, -1.0),
+          [(0.067, 0.0), (0.072, 0.0), (0.072, 0.014), (0.067, 0.014)], AC, seg=20, cap0=False, cap1=False)
+    # the hood: a half-shell over the upper half of the lens, so the light
+    # throws down the wall rather than into the eye
+    rings = []
+    for (t, rr) in ((0.096, 0.080), (0.125, 0.086), (0.150, 0.078)):
+        ring = []
+        for i in range(11):
+            a = math.pi * i / 10
+            ring.append((math.cos(a) * rr, math.sin(a) * rr * 0.92 + 0.004, -0.014 - t))
+        rings.append(ring)
+    for k in range(2):
+        A, C = rings[k], rings[k + 1]
+        for i in range(10):
+            B.quad(A[i], A[i + 1], C[i + 1], C[i], DK)
+    # gland where the conduit enters at the bottom of the plate
+    lathe(B, (0.0, -0.19, -0.007), (0.0, -1.0, 0.0),
+          [(0.0, 0.0), (0.016, 0.0), (0.016, 0.030), (0.020, 0.030), (0.020, 0.040), (0.0, 0.040)], RAIL, seg=12)
+    return B.obj(name)
+
+
 def pipe_run(name, L=2.2):
     """Four services along the ceiling: two coolant lines, a bus duct and a
        fluid line, with flanged couplings where the runs join between bays and

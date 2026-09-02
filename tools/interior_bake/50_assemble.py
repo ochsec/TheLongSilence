@@ -27,6 +27,7 @@ def build_assembly():
     masters['crate_b']  = crate('crate_b', 0.40, 2)
     masters['wallbox']  = wallbox('wallbox')
     masters['pipe_run'] = pipe_run('pipe_run', 2.14)
+    masters['sconce']   = sconce('sconce')
     masters['cable_drape'] = cable_drape('cable_drape', 2.06)
     masters['toolboard']   = toolboard('toolboard')
     masters['stack']       = stack('stack')
@@ -92,7 +93,7 @@ def build_assembly():
             # is 5 mm across, and a 2.2 mm round-over eats both.
             ('stowbay', 0.0012), ('netcargo', 0.0010),
             ('crate_a', 0.0022), ('crate_b', 0.0022),
-            ('wallbox', 0.0018), ('pipe_run', 0.0016),
+            ('wallbox', 0.0018), ('pipe_run', 0.0016), ('sconce', 0.0012),
             ('toolboard', 0.0016), ('stack', 0.0018),
             ('pinboard', 0.0012), ('helmet', 0.0016), ('slates', 0.0014),
             ('resonance', 0.0022),
@@ -144,6 +145,9 @@ def build_assembly():
     occ.append(dup(masters['wallbox'], x=-CHW+0.03, y=1.46, z=-2.30, ry=-math.pi/2))
     occ.append(dup(masters['wallbox'], x=HW-0.03, y=1.38, z=5.30, ry=math.pi/2))
     masters['pipe_run'].location = (0, CH-0.16, -2.35); masters['pipe_run'].rotation_euler=(0, 0, 0)
+    masters['sconce'].location = (HW-0.03, 1.62, 6.20); masters['sconce'].rotation_euler=(0, math.pi/2, 0)
+    occ.append(dup(masters['sconce'], x=-HW+0.03, y=1.62, z=3.15, ry=-math.pi/2))
+    occ.append(dup(masters['sconce'], x=-HW+0.03, y=0.92, z=5.72, ry=-math.pi/2))
     for z in (-1.35, -0.45):
         occ.append(dup(masters['pipe_run'], y=CH-0.16, z=z))
     # corridor dressing. Placed at the same transforms Interior.js uses, so the

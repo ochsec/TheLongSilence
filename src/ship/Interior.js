@@ -1148,11 +1148,23 @@ export function buildInterior(assets = {}) {
      the cabin is lit by at eye level, and they are tungsten. Deliberately not
      paired left and right: a room lit symmetrically has no direction to it. */
   const sconce = (sx, y, z) => {
-    const x = sx * (HW - 0.10);
-    add(box(0.09, 0.34, 0.20, M.dark, x, y, z, 0.02));
-    add(box(0.05, 0.24, 0.13, M.accent, sx * (HW - 0.17), y, z, 0.012));
-    add(sbox(0.020, 0.175, 0.075, emissive(0xffcf9e, 0.55), sx * (HW - 0.205), y, z));
-    add(sbox(0.020, 0.135, 0.048, emissive(0xffd7ad, 1.9), sx * (HW - 0.215), y, z));
+    if (kit.sconce) {
+      // the lathed kit fitting: plate, drum, hood and gland (41_kit_props.py)
+      placeKit('sconce', sx * (HW - 0.03), y, z, sx * Math.PI / 2);
+      // the lens: a warm disc in the drum's mouth, seen under the hood
+      const lens = cyl(0.058, 0.058, 0.006, 20, emissive(0xffd7ad, 1.9), sx * (HW - 0.03 - 0.112), y, z);
+      lens.rotation.z = Math.PI / 2;
+      add(lens);
+      const glow = cyl(0.066, 0.066, 0.003, 20, emissive(0xffcf9e, 0.55), sx * (HW - 0.03 - 0.108), y, z);
+      glow.rotation.z = Math.PI / 2;
+      add(glow);
+    } else {
+      const x = sx * (HW - 0.10);
+      add(box(0.09, 0.34, 0.20, M.dark, x, y, z, 0.02));
+      add(box(0.05, 0.24, 0.13, M.accent, sx * (HW - 0.17), y, z, 0.012));
+      add(sbox(0.020, 0.175, 0.075, emissive(0xffcf9e, 0.55), sx * (HW - 0.205), y, z));
+      add(sbox(0.020, 0.135, 0.048, emissive(0xffd7ad, 1.9), sx * (HW - 0.215), y, z));
+    }
     pl(sx * (HW - 0.34), y, z, 0xffb681, 5.0, 2.1);
   };
   /* The starboard one used to stand at z 1.45, which is where the loose-stowage
