@@ -145,7 +145,7 @@ function stripGeo(ptsA, ptsB, zA, zB) {
  * 12 mm lip at the tangent point, under the deck, where nothing can see it.
  * Zero when there is no kit, because then this run is the only floor there is.
  */
-function tubProfile(hw, h, r, waist, seg = 5, pan = 0) {
+function tubProfile(hw, h, r, waist, seg = 12, pan = 0) {
   const p = [new THREE.Vector2(hw, waist)];
   for (let i = 0; i <= seg; i++) {
     const a = -(Math.PI / 2) * (i / seg);
@@ -164,7 +164,7 @@ function tubProfile(hw, h, r, waist, seg = 5, pan = 0) {
 }
 
 /** Upper half of the same section — the roof, or the glass that replaces it. */
-function roofProfile(hw, h, r, waist, seg = 5) {
+function roofProfile(hw, h, r, waist, seg = 12) {
   const p = [new THREE.Vector2(hw, waist)];
   for (let i = 0; i <= seg; i++) {
     const a = (Math.PI / 2) * (i / seg);
@@ -524,7 +524,7 @@ export function buildInterior(assets = {}) {
     // rather than in it. See tubProfile.
     const PAN = haveKit ? 0.012 : 0;
     add(new THREE.Mesh(
-      stripGeo(tubProfile(w0, h0, r0, y0, 5, PAN), tubProfile(w1, h1, r1, y1, 5, PAN), z0, z1),
+      stripGeo(tubProfile(w0, h0, r0, y0, 12, PAN), tubProfile(w1, h1, r1, y1, 12, PAN), z0, z1),
       M.hullShell));
     if (i === 0) {
       add(new THREE.Mesh(
