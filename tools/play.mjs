@@ -28,7 +28,7 @@ const errs = [];
 page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
 page.on('pageerror', (e) => errs.push(e.message));
 
-await page.goto((process.env.GAME_URL || (process.env.GAME_URL || 'http://localhost:5173')) + '/', { waitUntil: 'domcontentloaded' });
+await page.goto((process.env.GAME_URL || 'http://localhost:5173') + '/', { waitUntil: 'domcontentloaded' });
 await bootGame(page);
 
 const G = (fn) => page.evaluate(fn);
