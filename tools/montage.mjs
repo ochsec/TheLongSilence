@@ -71,9 +71,20 @@ const HAND = `(g, i, n, K) => {
   H.i = i; H.n = n;
   const t = i / 30;
   const wrap = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
-  // drift: the head is never still; tremor: the hand is never still
-  const drift = (k) => Math.sin(t * 0.61 + k) * 0.5 + Math.sin(t * 1.37 + k * 2.1) * 0.3 + Math.sin(t * 2.9 + k * 0.7) * 0.2;
-  const trem = (k) => (Math.sin(t * 23.0 + k) + Math.sin(t * 37.0 + k * 1.7) * 0.6) * 0.35;
+  /* Organic motion is *all* in the target, never in the actuator.
+
+     There used to be a tremor term added straight to the mouse delta, after
+     the velocity filter: two sines at 23 and 37 rad/s, which at a 30 Hz fixed
+     step is eight and five samples per cycle. That is not a tremor, it is a
+     shake a hair under Nyquist, and it came out as a per-frame jitter over
+     every shot — the one thing a real operator's hand does not do, and the
+     more obvious the slower the rest of the move. A head sways; it does not
+     buzz. So the wander is three sines between 0.075 and 0.31 Hz added to
+     the *aim point*, and everything the camera does then comes out through
+     the same first-order lag, which cannot produce a frequency the lag does
+     not pass. */
+  const drift = (k) => Math.sin(t * 0.47 + k) * 0.55 + Math.sin(t * 1.09 + k * 2.1) * 0.30
+    + Math.sin(t * 1.93 + k * 0.7) * 0.15;
   K.env = (a, b, r = 14) => {
     const up = Math.min(1, Math.max(0, (i - a) / r)), dn = Math.min(1, Math.max(0, (b - i) / r));
     const ss = (x) => x * x * (3 - 2 * x);
@@ -81,15 +92,17 @@ const HAND = `(g, i, n, K) => {
   };
   // pursue a head target in radians (yaw, pitch) with inertia; px/frame capped
   K.lookTo = (Y, P, gain = 0.09, vmax = 18, wander = 1.0) => {
-    const ey = wrap(Y + drift(1.0) * 0.06 * wander - g.player.yaw);
-    const ep = (P + drift(4.0) * 0.03 * wander) - g.player.pitch;
+    const ey = wrap(Y + drift(1.0) * 0.055 * wander - g.player.yaw);
+    const ep = (P + drift(4.0) * 0.026 * wander) - g.player.pitch;
     const dx = -ey / 0.0024 * gain, dy = -ep / 0.0024 * gain;
-    H.vx += (dx - H.vx) * 0.22; H.vy += (dy - H.vy) * 0.22;
+    // 0.12 is about a third of a second of lag: enough that a turn eases in
+    // and rolls out, slow enough that nothing in the wander survives as jitter
+    H.vx += (dx - H.vx) * 0.12; H.vy += (dy - H.vy) * 0.12;
     const cl = (v) => Math.max(-vmax, Math.min(vmax, v));
-    K.mouse(cl(H.vx) + trem(0.3) * wander, cl(H.vy) + trem(2.1) * 0.6 * wander);
+    K.mouse(cl(H.vx), cl(H.vy));
   };
-  // a stick input, as the same hand: envelope-shaped, with tremor on top
-  K.stick = (dx, dy, k = 1.0) => K.mouse(dx * k + trem(0.5) * 0.8 * k, dy * k + trem(3.3) * 0.5 * k);
+  // a stick input, as the same hand: envelope-shaped, with a slow wander on it
+  K.stick = (dx, dy, k = 1.0) => K.mouse(dx * k + drift(0.5) * 0.30 * k, dy * k + drift(3.3) * 0.20 * k);
   K.walk = (on = true) => { if (on) K.hold('thrUp'); };
   K.at = (f) => i === f;
   K.drift = drift;
@@ -100,13 +113,42 @@ const HAND = `(g, i, n, K) => {
    ship arriving on a planet and the walk out of it, then flight, then the
    habitat. Each shot may set its own wipe timing (hold, wipe) and its own
    warm-up (warm, in frames, run before the first recorded frame). */
+/* The sun on the ground, pinned by *direction* rather than by elevation.
+
+   `Game.setSunElevation` bisects the landed clock for a target `uSunDir.y`,
+   and an elevation happens twice a day. Which of the two the bisection lands
+   on depends on where the clock started, so two shots that both asked for
+   0.30 got morning and evening — the same height of sun, the azimuth mirrored.
+   In one of them a ridge two hundred metres off threw a marched shadow
+   diagonally across half the frame and the lit side blew out against it,
+   which reads as a rendering bug and is really a different time of day.
+
+   The ground clock rotates the sun rigidly in the local x-y plane, so the
+   whole thing is one angle: sample it at two clocks to measure the rate, then
+   solve for the clock that puts it where it is wanted. Two evaluations, exact,
+   and identical in both builds — which matters more than being pretty, because
+   this runs against the baseline too. */
+const SUN = `(g, tx, ty) => {
+  const wrap = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+  const at = (t) => { g.landed.t = t; g.updateSurface(0.001);
+    const v = g.surface.skyMat.uniforms.uSunDir.value; return Math.atan2(v.y, v.x); };
+  const a0 = at(0), rate = wrap(at(100) - a0) / 100;
+  const T = wrap(Math.atan2(ty, tx) - a0) / rate;
+  at(T);
+  Object.defineProperty(g.landed, 't', { get: () => T, set: () => {}, configurable: true });
+  return T;
+}`;
+/* Where the sun stands for every ground shot: about seventeen degrees up and
+   almost square on the port beam of a ship parked nose-north, which is a
+   cross light with the shadows running across the frame rather than at the
+   lens or behind it. */
+const SUN_DIR = '-0.953, 0.300';
+
 const VISTA_UP = `
       g.mode = 'exterior';
       g.pose({ kind: 'terran', dist: 1.6, phase: 70, elev: 8 });
       await g.land(g.target, { now: true }); g.director.stop();
-      g.setSunElevation(0.26);
-      const T = g.landed.t;
-      Object.defineProperty(g.landed, 't', { get: () => T, set: () => {}, configurable: true });
+      SUN(g, ${SUN_DIR});
       g.disembark();`;
 const HAB_OPEN = `
       g.director.stop(); g.setLayer('hud', false);
@@ -132,7 +174,7 @@ const HOLD = (yaw, pitch) => `
 
 const SHOTS = [
   {
-    name: '01-touchdown', secs: 7.5, hold: 2.6, wipe: 1.4, warm: 0,
+    name: '01-touchdown', secs: 7.5, hold: 1.5, wipe: 1.2, warm: 0,
     /* The arrival, and the most dramatic thing in the montage, so it opens.
        `land({now:true})` builds the ground scene in one frame and still plays
        the touchdown crane, which is the landing without the six seconds of
@@ -153,14 +195,12 @@ const SHOTS = [
       g.pose({ kind: 'terran', dist: 1.6, phase: 70, elev: 8 });
       for (let k = 0; k < 90; k++) window.__step();
       await g.land(g.target, { now: true });     // leaves the touchdown crane running
-      g.setSunElevation(0.30);
-      const T = g.landed.t;
-      Object.defineProperty(g.landed, 't', { get: () => T, set: () => {}, configurable: true });
+      SUN(g, ${SUN_DIR});
     `,
     drive: '',
   },
   {
-    name: '02-surface', secs: 11, hold: 2.6, wipe: 1.4,
+    name: '02-surface', secs: 11, hold: 1.4, wipe: 1.2,
     /* Out of the airlock and away from the ship. The set-up lands, releases
        the director and steps out, so the 90 warm frames are spent letting the
        scatter re-centre on the new camera — the first frame after a
@@ -170,9 +210,7 @@ const SHOTS = [
       g.mode = 'exterior';
       g.pose({ kind: 'terran', dist: 1.6, phase: 70, elev: 8 });
       await g.land(g.target, { now: true }); g.director.stop();
-      g.setSunElevation(0.30);
-      const T = g.landed.t;
-      Object.defineProperty(g.landed, 't', { get: () => T, set: () => {}, configurable: true });
+      SUN(g, ${SUN_DIR});
       g.disembark();
       // the route scored clear of the placed rocks, walking in on the hull
       g.player.pos.set(2.0, 0, 78); g.player.yaw = 0.0; g.player.pitch = 0.04;
@@ -184,7 +222,7 @@ const SHOTS = [
     `,
   },
   {
-    name: '03-cockpit', secs: 10, hold: 3.6, wipe: 1.2,
+    name: '03-cockpit', secs: 10, hold: 2.9, wipe: 1.1,
     /* Walking up to the chair and sitting in it. The old opening started an
        arm's length behind the backrest, which put the seat's fabric across
        half of the first frame and then flew the camera through it; from the
@@ -206,17 +244,17 @@ const SHOTS = [
       if (K.at(56)) K.tap('KeyE');
       /* Seated, the mouse flies the ship — LOOK (Alt) is what hands the head
          back, so every seated pan holds it. Nothing until the line is across. */
-      if (i >= 156) K.hold('look');
-      if (i >= 156 && i < 214) K.lookTo(0.46, -0.30, 0.09);   // across the console
-      if (i >= 222 && i < 268) K.lookTo(-0.52, -0.06, 0.09);  // port side, out
-      if (i >= 274) K.lookTo(0.02, 0.12, 0.09);               // and up into the glass
+      if (i >= 128) K.hold('look');
+      if (i >= 128 && i < 196) K.lookTo(0.46, -0.30, 0.09);   // across the console
+      if (i >= 204 && i < 262) K.lookTo(-0.52, -0.06, 0.09);  // port side, out
+      if (i >= 270) K.lookTo(0.02, 0.12, 0.09);               // and up into the glass
     `,
   },
   {
     /* Aft down the length of the cabin. The overhead was a bare tube and two
        strip lights; it carries a pipe run, cable trays, conduit boxes and
        sconces now, and the deck under it has crates and grating on it. */
-    name: '04-corridor', secs: 7, hold: 2.4, wipe: 1.3,
+    name: '04-corridor', secs: 7, hold: 1.3, wipe: 1.1,
     setup: CABIN(0.10, -1.20, 3.14, -0.02),
     drive: HOLD(3.14, -0.02),
   },
@@ -224,19 +262,12 @@ const SHOTS = [
     /* The port-side wall at arm's length: the boxed wall lamp is a lathed
        sconce with a bulb in it, and the blank panel beside it is a rack, a
        coiled hose and a stowed bag. */
-    name: '05-fittings', secs: 6.5, hold: 2.2, wipe: 1.3,
+    name: '05-fittings', secs: 6.5, hold: 1.2, wipe: 1.1,
     setup: CABIN(0.55, 5.60, -1.57, 0.02),
     drive: HOLD(-1.57, 0.02),
   },
   {
-    /* Straight up at the deckhead over the nav table — ducting, conduit and
-       stencilling where there was a flat ceiling. */
-    name: '06-overhead', secs: 6.5, hold: 2.2, wipe: 1.3,
-    setup: CABIN(0.10, 1.60, 3.14, 0.42),
-    drive: HOLD(3.14, 0.42),
-  },
-  {
-    name: '07-flight', secs: 11, hold: 3.4, wipe: 1.3,
+    name: '06-flight', secs: 11, hold: 2.0, wipe: 1.2,
     setup: `
       g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
       g.mode = 'exterior';
@@ -342,7 +373,7 @@ async function trace() {
   await page.evaluate(() => { for (let i = 0; i < 240; i++) window.__step(); });
   for (const shot of ALL) {
     if (ONLY && !shot.name.includes(ONLY)) continue;
-    await page.evaluate(new Function('g', `const DECK_AIM = ${DECK_AIM}; return (async () => {${PRE}${shot.setup}})()`),
+    await page.evaluate(new Function('g', `const DECK_AIM = ${DECK_AIM}; const SUN = ${SUN}; return (async () => {${PRE}${shot.setup}})()`),
       await page.evaluateHandle(() => window.__game));
     await page.evaluate((w) => { for (let i = 0; i < w; i++) window.__step(); }, shot.warm ?? 90);
     const n = Math.round(shot.secs * FPS);
@@ -413,7 +444,7 @@ async function record() {
       const c = document.getElementById('cinehide'); if (c) c.disabled = !!hud;
     }, !!shot.hud);
     await page.evaluate(
-      new Function('g', `const DECK_AIM = ${DECK_AIM}; return (async () => {${PRE}${shot.setup}})()`),
+      new Function('g', `const DECK_AIM = ${DECK_AIM}; const SUN = ${SUN}; return (async () => {${PRE}${shot.setup}})()`),
       await page.evaluateHandle(() => window.__game));
     // let the set-up settle: exposure, placement, any staged transition. A
     // shot that has to record from its own first frame — a landing plays out
