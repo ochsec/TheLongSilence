@@ -174,33 +174,7 @@ const HOLD = (yaw, pitch) => `
 
 const SHOTS = [
   {
-    name: '01-touchdown', secs: 7.5, hold: 1.5, wipe: 1.2, warm: 0,
-    /* The arrival, and the most dramatic thing in the montage, so it opens.
-       `land({now:true})` builds the ground scene in one frame and still plays
-       the touchdown crane, which is the landing without the six seconds of
-       descent through space in front of it: the ship comes down the last
-       ninety metres on its gear while the camera lets go of it.
-
-       7.5 s is deliberate — the director's shot is 7.6 — because the frame
-       after it releases cuts to the idle landed crane, which is a different
-       camera looking at the hull side-on, and that read as a one-frame
-       flicker in the middle of the shot. Ending before the release removes
-       the seam rather than papering over it. Warm-up is zero for the same
-       reason the shot exists: the recorder's 90 settling frames would be
-       spent on the crane, so the settling happens in the set-up instead,
-       before the ship is on its way down. */
-    setup: `
-      g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
-      g.mode = 'exterior';
-      g.pose({ kind: 'terran', dist: 1.6, phase: 70, elev: 8 });
-      for (let k = 0; k < 90; k++) window.__step();
-      await g.land(g.target, { now: true });     // leaves the touchdown crane running
-      SUN(g, ${SUN_DIR});
-    `,
-    drive: '',
-  },
-  {
-    name: '02-surface', secs: 11, hold: 1.4, wipe: 1.2,
+    name: '01-surface', secs: 7.5, hold: 1.1, wipe: 1.0,
     /* Out of the airlock and away from the ship. The set-up lands, releases
        the director and steps out, so the 90 warm frames are spent letting the
        scatter re-centre on the new camera — the first frame after a
@@ -216,13 +190,13 @@ const SHOTS = [
       g.player.pos.set(2.0, 0, 78); g.player.yaw = 0.0; g.player.pitch = 0.04;
     `,
     drive: `
-      if (i > 24 && i < 300) K.walk();
-      const up = 0.04 + 0.20 * K.env(210, 320, 40);
+      if (i > 20 && i < 208) K.walk();
+      const up = 0.04 + 0.20 * K.env(118, 205, 30);
       K.lookTo(Math.sin(i * 0.022) * 0.11, up, 0.08);
     `,
   },
   {
-    name: '03-cockpit', secs: 10, hold: 2.9, wipe: 1.1,
+    name: '02-cockpit', secs: 7.5, hold: 2.6, wipe: 1.0,
     /* Walking up to the chair and sitting in it. The old opening started an
        arm's length behind the backrest, which put the seat's fabric across
        half of the first frame and then flew the camera through it; from the
@@ -244,17 +218,19 @@ const SHOTS = [
       if (K.at(56)) K.tap('KeyE');
       /* Seated, the mouse flies the ship — LOOK (Alt) is what hands the head
          back, so every seated pan holds it. Nothing until the line is across. */
-      if (i >= 128) K.hold('look');
-      if (i >= 128 && i < 196) K.lookTo(0.46, -0.30, 0.09);   // across the console
-      if (i >= 204 && i < 262) K.lookTo(-0.52, -0.06, 0.09);  // port side, out
-      if (i >= 270) K.lookTo(0.02, 0.12, 0.09);               // and up into the glass
+      if (i >= 112) K.hold('look');
+      /* Across the console and back, and it stays *on* the console. It used
+         to finish tilted up into the glass, which takes the one thing the
+         beat exists to show out of frame on the last note of it. */
+      if (i >= 112 && i < 168) K.lookTo(0.46, -0.28, 0.09);   // the starboard page
+      if (i >= 174) K.lookTo(-0.34, -0.22, 0.09);             // and across to the port one
     `,
   },
   {
     /* Aft down the length of the cabin. The overhead was a bare tube and two
        strip lights; it carries a pipe run, cable trays, conduit boxes and
        sconces now, and the deck under it has crates and grating on it. */
-    name: '04-corridor', secs: 7, hold: 1.3, wipe: 1.1,
+    name: '03-corridor', secs: 5.5, hold: 1.0, wipe: 1.0,
     setup: CABIN(0.10, -1.20, 3.14, -0.02),
     drive: HOLD(3.14, -0.02),
   },
@@ -262,12 +238,12 @@ const SHOTS = [
     /* The port-side wall at arm's length: the boxed wall lamp is a lathed
        sconce with a bulb in it, and the blank panel beside it is a rack, a
        coiled hose and a stowed bag. */
-    name: '05-fittings', secs: 6.5, hold: 1.2, wipe: 1.1,
+    name: '04-fittings', secs: 5.5, hold: 1.0, wipe: 1.0,
     setup: CABIN(0.55, 5.60, -1.57, 0.02),
     drive: HOLD(-1.57, 0.02),
   },
   {
-    name: '06-flight', secs: 11, hold: 2.0, wipe: 1.2,
+    name: '05-flight', secs: 8, hold: 1.5, wipe: 1.0,
     setup: `
       g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
       g.mode = 'exterior';
@@ -279,11 +255,11 @@ const SHOTS = [
       g.ship.quat.setFromRotationMatrix(new M4().lookAt(new V(0, 0, 0), f, new V(0, 1, 0)));
     `,
     drive: `
-      if (i > 40 && i < 300) K.hold('thrUp');
+      if (i > 26) K.hold('thrUp');
       // no roll: the chase camera follows the hull's roll and the world
       // would wheel round the frame. Yaw and pitch carry the turn.
-      K.stick(-3.2 * K.env(60, 250, 24), -0.9 * K.env(150, 270, 20));
-      K.stick(-1.0 * K.env(280, 330, 20), 1.6 * K.env(275, 330, 20));
+      K.stick(-3.2 * K.env(44, 182, 20), -0.9 * K.env(110, 196, 18));
+      K.stick(-1.0 * K.env(196, 240, 16), 1.6 * K.env(192, 240, 16));
     `,
   },
 ];
@@ -575,8 +551,10 @@ im.save(${JSON.stringify(file)})`]);
   /* Dissolved, not cut. Each comparison ends on the new build and the next
      opens on the old one, and a hard cut between those two makes the reel
      look like it is going backwards every ten seconds; half a second of
-     dissolve reads as a scene change instead. */
-  if (parts.length) chain(parts, cmpAll, 0.5);
+     dissolve reads as a scene change instead. A third of a second, not a
+     half: long enough to read as a change of place, short enough that the
+     reel never sits still. */
+  if (parts.length) chain(parts, cmpAll, 0.35);
   if (reel.length) chain(reel, reelAll, 0.5);
   const final = [cmpAll, reelAll].filter((f) => fs.existsSync(f) && ((f === cmpAll && parts.length) || (f === reelAll && reel.length)));
   chain(final, `${OUT}/montage.mp4`, 0.8);
