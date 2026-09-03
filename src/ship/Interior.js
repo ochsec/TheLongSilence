@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { makeInteriorMaterials, dressedVariant, withKitAo, emissive, emissiveWeld, bindGlass, INTERIOR_LAYER } from './interiorMaterials.js';
+import { makeInteriorMaterials, dressedVariant, withKitAo, withVertexAo, paperMaterial, emissive, emissiveWeld, bindGlass, INTERIOR_LAYER } from './interiorMaterials.js';
 
 /* ============================================================================
    The habitable module of the Pale Seeker, built in metres.
@@ -479,6 +479,39 @@ export function buildInterior(assets = {}) {
        belt comes back one flat value. */
     KIT_SEAT: cp(M.seat, 0.11, { detail: 0.62 }),
     KIT_RUBBER: cp(M.rubber, 0.09, { detail: 1.1 }),
+  };
+  /* The carved props' slots. Occlusion travels in the vertices (see
+     withVertexAo); the lit slots are the cabin's cold white-blue at the
+     authored HDR levels, amber for a tell-tale, and `paper` is a generated
+     print on a sheet with real UVs. */
+  const PV = {
+    dark: withVertexAo(M.dark), panel: withVertexAo(M.panel), hull: withVertexAo(M.hull),
+    rail: withVertexAo(M.rail), rubber: withVertexAo(M.rubber), accent: withVertexAo(M.accent),
+    seat: withVertexAo(M.seat), liner: withVertexAo(M.liner), stencil: withVertexAo(M.rubber),
+    emit: emissive(0x8fe4ff, 0.7), emitwarm: emissive(0xffc040, 1.8), emitred: emissive(0xff5a30, 1.6),
+    screen: emissive(0x9fd0e8, 0.35), lamp: emissive(0xd8ecff, 2.4),
+    // printed on cream stock, held a stop under white so the print survives
+    // a cove strip a metre away
+    paper: paperMaterial(assets.tex?.decalChart, { color: 0xbcb4a4 }),
+    pinboard: paperMaterial(assets.tex?.decalPinboard, { color: 0xc4bdb0 }),
+    placard: paperMaterial(assets.tex?.decalPlacard, { roughness: 0.7, color: 0xc4bdb0 }),
+  };
+  const propMat = (slot) => PV[slot] || PV.dark;
+  /* Place one carved prop (every part of `prop_<piece>` from cabin_props.glb)
+     at a cabin-space transform. The props are authored in place — absolute
+     cabin coordinates, like the cockpit pieces — so the usual call is
+     placeProp('aft') with no transform at all. */
+  const placeProp = (piece, x = 0, y = 0, z = 0, ry = 0) => {
+    const parts = kit['prop_' + piece];
+    if (!parts) return false;
+    for (const p of parts) {
+      const m = new THREE.Mesh(p.geo, propMat(p.slot));
+      m.position.set(x, y, z);
+      if (ry) m.rotation.y = ry;
+      m.userData.kit = true;
+      add(m);
+    }
+    return true;
   };
   const CP_PIECES = new Set(['cp_tub', 'cp_coaming', 'cp_pedestal', 'cp_seat',
     'cp_controls', 'cp_overhead', 'cp_canopy', 'cp_stow', 'cp_loom']);
@@ -1561,10 +1594,8 @@ export function buildInterior(assets = {}) {
      they are the part that changes with the game's state. */
   const haveTable = !!kit.navtable;
   if (haveTable) {
-    const slotMat = { dark: M.dark, panel: M.panel, rail: M.rail, rubber: M.rubber,
-      emit: emissive(0x8fe4ff, 0.7) };
     for (const p of kit.navtable) {
-      const m = new THREE.Mesh(p.geo, slotMat[p.slot] || M.dark);
+      const m = new THREE.Mesh(p.geo, propMat(p.slot));
       m.userData.kit = true;
       nav.add(m);
     }
@@ -1648,9 +1679,11 @@ export function buildInterior(assets = {}) {
     bindGlass(plate, M.navPlate);
     nav.add(plate);
   }
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    nav.add(box(0.10, 0.02, 0.16, M.accent, Math.cos(a) * 0.62, 0.735, Math.sin(a) * 0.62));
+  if (!haveTable) {
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      nav.add(box(0.10, 0.02, 0.16, M.accent, Math.cos(a) * 0.62, 0.735, Math.sin(a) * 0.62));
+    }
   }
   /* Hologram spill, pulled in close.
      At a 3.4 m throw this one cyan light was reaching both side walls and the
@@ -1767,6 +1800,12 @@ export function buildInterior(assets = {}) {
     res.add(box(1.9, 1.6, 0.10, M.dark, 0, 1.30, 0.10));
   } else {
     placeKit('resonance', 0, 0, 0);
+    /* And what stands in front of the plating (tools/build_cabin_props.py):
+       the hatch coaming with its dogs and hinges round the instrument bay,
+       the two pipe drops with the valve and the gauge, the intercom, the
+       emergency lamp, the placard and the frame stencil. Authored in cabin
+       coordinates against the same z 7.10 wall plane the kit uses. */
+    placeProp('aft');
   }
   const sockets = [];
   for (let i = 0; i < 7; i++) {
@@ -1948,7 +1987,7 @@ export function buildInterior(assets = {}) {
     // service boxes on otherwise blank wall
     placeKit('wallbox', HW - 0.03, 1.42, 2.30, Math.PI / 2);
     placeKit('wallbox', -CHW + 0.03, 1.46, -2.30, -Math.PI / 2);
-    placeKit('wallbox', HW - 0.03, 1.38, 5.30, Math.PI / 2);
+    if (!kit.prop_wall) placeKit('wallbox', HW - 0.03, 1.38, 5.30, Math.PI / 2);   // the reel stands here now
     // pipes crossing the corridor ceiling
     for (const z of [-2.35, -1.35, -0.45]) placeKit('pipe_run', 0, CH - 0.16, z);
     /* Corridor dressing. The review called this the only interior frame that
@@ -1967,7 +2006,9 @@ export function buildInterior(assets = {}) {
     /* And the three that are somebody's rather than the ship's. Same
        transforms as 50_assemble.py, or the contact shadow baked under each
        one belongs to a different pose. */
-    placeKit('pinboard', HW - 0.035, 1.62, 5.62, -Math.PI / 2);
+    // the pinboard carries a generated print now (prop 'pin'); the kit's
+    // bare chart stays as the fallback
+    if (!placeProp('pin')) placeKit('pinboard', HW - 0.035, 1.62, 5.62, -Math.PI / 2);
     placeKit('helmet', -HW + 0.20, 1.585, 5.02, 0.62);
     placeKit('slates', HW - 0.115, 1.20, 3.02, -Math.PI / 2);
     /* The clutter pass (tools/interior_bake/43_dressing.py). Cable runs
@@ -2033,7 +2074,14 @@ export function buildInterior(assets = {}) {
       ['hazard', 0.0, 2.47, -3.595, 0.0]);
     for (const z of [1.15, 2.10, 3.05, 4.00, 4.95, 5.90]) DRESSING.push(['grate_h', 0.0, DECK_TOP, z, P]);
     for (const z of [1.75, 3.75, 5.75]) { DRESSING.push(['duct', 0.95, 2.36, z, P]); DRESSING.push(['duct', -0.95, 2.36, z, P]); }
-    for (const [k, x, y, z, ry] of DRESSING) placeKit(k, x, y, z, ry);
+    /* The starboard wall between the port and the sconce is the reel wall
+       (prop 'wall'): a hose reel on its bracket, a tool rail and a cage over
+       the sconce. The two generic boxes that stood there give way to it. */
+    const haveWall = placeProp('wall');
+    for (const [k, x, y, z, ry] of DRESSING) {
+      if (haveWall && k === 'conduit_box' && z === 4.98) continue;
+      placeKit(k, x, y, z, ry);
+    }
   } else {
     for (let i = 0; i < 4; i++) {
       const z = 3.3 + i * 0.86;
@@ -2154,7 +2202,7 @@ export function buildInterior(assets = {}) {
          observation port are both back there, and both are stations the game
          asks the player to walk to. Sized to the geometry, the lane is
          0.22 m wide and continuous the length of the habitat. */
-      [-0.86, 0.86, 1.76, 3.44],     // nav table
+      [-0.86, 0.86, 1.56, 3.44],     // nav table, control wedge included
       [-2.05, -1.72, 2.85, 6.35],    // lockers
       /* No blocker for the archive console, deliberately. Its front face is at
          x -1.43 and the habitat volume already stops the player's centre at
@@ -2172,6 +2220,13 @@ export function buildInterior(assets = {}) {
          the resonance station's stand-off circle at all. Re-flood-filled after
          adding it: all five stations still reachable. */
       [1.12, 1.78, 5.66, 6.38],      // netted freight
+      /* The hose reel and the aft valve stand proud of walls the player can
+         otherwise brush along: the reel's crank reaches x 1.72 at chest
+         height and the hand-wheel z 6.83 at the hip. Neither box narrows a
+         lane — the habitat volume already stops the centre at x 1.68 and
+         z 6.55 — they only keep a shoulder out of the fitting. */
+      [1.70, 2.05, 4.80, 5.35],      // hose reel
+      [1.45, 1.75, 6.72, 7.10],      // aft valve
       // corridor clutter. Both hug a wall: the walkable half-width there is
       // 1.15 and the player's own radius is 0.30, so a 0.34 m-deep prop still
       // leaves 1.0 m of clear centre and tools/play.mjs still reaches the helm.
@@ -2197,12 +2252,15 @@ function mergeStatic(root) {
        (and the index) makes every geometry mergeable. The kit is the
        exception: its UV set is the occlusion atlas, and three needs a real uv
        attribute to sample an aoMap at all. */
-    const keepUv = !!child.material.aoMap;
+    const keepUv = !!child.material.aoMap || !!child.material.map;
+    // the carved props carry their occlusion in COLOR_0; see withVertexAo
+    const keepCol = !!child.material.vertexColors;
     let g = child.geometry.clone().applyMatrix4(child.matrix);
     if (g.index) g = g.toNonIndexed();
     for (const name of Object.keys(g.attributes)) {
       if (name === 'position' || name === 'normal') continue;
       if (keepUv && name === 'uv') continue;
+      if (keepCol && name === 'color') continue;
       g.deleteAttribute(name);
     }
     if (!g.attributes.normal) g.computeVertexNormals();

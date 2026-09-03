@@ -2049,9 +2049,20 @@ export function makeInteriorMaterials(assets = {}) {
      standing eye in the compartment and that grazing rise is the only thing
      that makes it read as a plate at all. */
   M.navPlate = makeCanopyGlass({
-    spanU: 1.4, spanV: 1.4, radial: true, grime: 0.7, polish: 0.55,
-    envGain: 1.6, lamp: 1.3, coat: 0.35, rim: 0.16,
-    cover: 0.30, coverLum: 0.85,
+    spanU: 1.4, spanV: 1.4, radial: true, grime: 0.7, polish: 0.3,
+    /* Thinner than it was. At lamp 1.3 / cover 0.30 / coverLum 0.85 the
+       plate came back as a frosted white disc from every standing eye in the
+       room — the one thing on the carved table that still read as "a glowing
+       disc on a pedestal". A/B'd by uniform: the white annulus was the lamp
+       term (the cove strips as analytic highlights, smeared by the polish),
+       not the coverage; cutting cover alone left it untouched. And from the
+       corridor, where the plate is seen at seventy-odd degrees, the milk was
+       the uncoated grazing Fresnel plus the sheen — coat 1.0 / sheen 0.3
+       took the disc from white to dark glass in one step. Pulled to where
+       the well, its optics and the graticule show through and the strips
+       read as a reflection *in* something. */
+    envGain: 0.7, lamp: 0.22, coat: 0.9, sheen: 0.4, rim: 0.16,
+    cover: 0.08, coverLum: 0.30,
   });
 
   // Nothing in this set is ever drawn in the exterior pass, so none of it needs
@@ -2073,6 +2084,57 @@ export function makeInteriorMaterials(assets = {}) {
  * `aoMapIntensity` is the tuning knob: the bake is deliberately a little
  * stronger than wanted so this can be pulled back without a round trip.
  */
+/**
+ * The carved props (nav table, aft bulkhead fittings, wall dressing) carry
+ * their occlusion in COLOR_0 rather than in the kit's atlas — they are built
+ * headless, one at a time, and a per-vertex bake needs no UV set. three's
+ * `vertexColors` multiplies the albedo by it, which is what an aoMap does to
+ * the indirect term and near enough for a fitting the lamps mostly reach.
+ */
+const _vaoCache = new Map();
+export function withVertexAo(mat) {
+  if (!_vaoCache.has(mat)) _vaoCache.set(mat, vertexAoVariant(dressedVariant(mat, { vertexColors: true })));
+  return _vaoCache.get(mat);
+}
+
+/* Floored. The bake is ray-traced against the walls the props hang on, so
+   anything inside something — the hose wound between the reel's flanges, the
+   handset in its cradle, the keys in their wells — comes back near black, and
+   a lamp a metre away then lights it to nothing. three's chunk is a straight
+   multiply; this keeps the shape of the bake and throws away the bottom of
+   its range, which is what an aoMapIntensity of 0.85 does for the kit. */
+function vertexAoVariant(m) {
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = function (sh, renderer) {
+    if (prev) prev.call(this, sh, renderer);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', /* glsl */`
+      #if defined( USE_COLOR_ALPHA )
+        diffuseColor.rgb *= mix(vec3(1.0), max(vColor.rgb, vec3(0.16)), 0.85);
+      #elif defined( USE_COLOR )
+        diffuseColor.rgb *= mix(vec3(1.0), max(vColor, vec3(0.16)), 0.85);
+      #endif`);
+  };
+  m._logDepthHook = m.onBeforeCompile;   // keep setLogDepth from re-wrapping it
+  const prevKey = m.customProgramCacheKey;
+  m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + '|vao'; };
+  return m;
+}
+
+/**
+ * Printed matter: a generated image on a carved sheet with real UVs. Not
+ * dressed — the triplanar plate model would lay seams and rivets across a
+ * sheet of paper — but it still skips the dead lights and drops log depth
+ * like everything else in the room.
+ */
+export function paperMaterial(map, { roughness = 0.94, color = 0xffffff } = {}) {
+  const m = new THREE.MeshStandardMaterial({
+    map, color, roughness, metalness: 0.0, envMapIntensity: 0.06, vertexColors: true,
+  });
+  m.onBeforeCompile = (sh) => { skipDeadLights(sh); };
+  m.customProgramCacheKey = () => 'paper';
+  return stripLogDepth(m);
+}
+
 export function withKitAo(mat, aoTex, intensity = 0.85) {
   if (!aoTex) return mat;
   return dressedVariant(mat, { aoMap: aoTex, aoMapIntensity: intensity });

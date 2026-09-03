@@ -69,6 +69,23 @@ function loadTiling(loader, file, { srgb = false, aniso = 8, neutral = '#ffffff'
   return tex;
 }
 
+function loadDecal(loader, file, aniso) {
+  const tex = placeholder('#d8d2c4');
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.flipY = false;
+  tex.anisotropy = aniso;
+  loader.load(BASE + file, (img) => {
+    tex.image = img.image;
+    tex.flipY = false;
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+  }, undefined, () => { /* keep the placeholder */ });
+  return tex;
+}
+
 /**
  * Load the kit and every baked map. Awaited once, at boot, before the cabin is
  * assembled — the geometry has to exist before `buildInterior` can place it,
@@ -93,6 +110,14 @@ export async function loadInteriorAssets(renderer) {
     softNrm: loadTiling(tl, 'soft_normal.webp', { aniso, neutral: '#8080ff' }),
     softOrm: loadTiling(tl, 'soft_orm.webp', { aniso, neutral: '#e8e000' }),
     kitAo: null,
+    /* Printed matter. Generated images (tools/gen_material.py's codex route,
+       prompted straight-on and flat-lit) mapped onto sheets the props carve
+       with real UVs: the pinboard's papers, the placard on the aft bulkhead,
+       the chart lying on the nav table. Not tiling, not repeated, and flipY
+       off because the UVs come out of a glTF. */
+    decalPinboard: loadDecal(tl, 'decal_pinboard.webp', aniso),
+    decalPlacard: loadDecal(tl, 'decal_placard.webp', aniso),
+    decalChart: loadDecal(tl, 'decal_chart.webp', aniso),
   };
 
   const kitAo = await new Promise((res) => {
@@ -144,20 +169,34 @@ export async function loadInteriorAssets(renderer) {
   /* The nav table, carved separately (tools/build_navtable.py): one part per
      glTF node, each tagged with the cabin material slot it wants in its
      extras. Uncompressed and small, so no Draco. */
+  /* The carved props (tools/build_cabin_props.py) come the same way, one
+     glTF node per part named `<piece>_<detail>`, grouped here by piece so
+     Interior.js can place a whole fitting at once. */
+  const slotOf = (o) => (o.userData && o.userData.slot) || (o.parent && o.parent.userData && o.parent.userData.slot)
+    || (o.material && o.material.name || '').replace(/^m_/, '') || 'dark';
   try {
     const gltf = await new GLTFLoader().loadAsync(BASE + 'navtable.glb');
     const parts = [];
     gltf.scene.traverse((o) => {
       if (!o.isMesh) return;
-      const slot = (o.userData && o.userData.slot) || (o.parent && o.parent.userData && o.parent.userData.slot)
-        || (o.material && o.material.name || '').replace(/^m_/, '') || 'dark';
-      const geo = o.geometry;
       // three's GLTFLoader keeps COLOR_0 as `color`; the table uses it as AO
-      parts.push({ geo, slot });
+      parts.push({ geo: o.geometry, slot: slotOf(o) });
     });
     if (parts.length) kit.navtable = parts;
   } catch (e) {
     console.warn('[interior] nav table unavailable, falling back to primitives', e);
+  }
+  try {
+    const gltf = await new GLTFLoader().loadAsync(BASE + 'cabin_props.glb');
+    gltf.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      const piece = (o.name || '').split('_')[0];
+      if (!piece) return;
+      const key = 'prop_' + piece;
+      (kit[key] = kit[key] || []).push({ geo: o.geometry, slot: slotOf(o) });
+    });
+  } catch (e) {
+    console.warn('[interior] cabin props unavailable', e);
   }
   draco.dispose();
   return { tex, kit };
