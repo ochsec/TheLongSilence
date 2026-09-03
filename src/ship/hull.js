@@ -183,7 +183,14 @@ void main(){
      number throttle and boost mostly change; the cells and the skirt follow
      it. Colour temperature follows power too: a cold jet is all
      recombination light (blue), a hot one is continuum (white). */
-  float Lc = 2.5 + 5.5*pw;
+  /* The core is *short*. It was 2.5 + 5.5 m of e-folding against a 53 m
+     volume and a gain of 5, which put thirty metres of it above the clip
+     point — and everything above the clip point is the same white, so the
+     falloff it does have was invisible and the torch drew as a fluorescent
+     tube with a hard edge. A vacuum plume is the other shape: a small,
+     violently hot collimated stub at the throat that genuinely clips, and
+     then a long translucent cone that carries the length. */
+  float Lc = 1.95 + 4.15*pw;
   float hot = smoothstep(0.25, 1.25, pw);
   vec3 coreCol = mix(mix(uColB, uColA, 0.55), uColA, hot);
   vec3 sheathCol = mix(uColB, mix(uColB, uColA, 0.35), hot*0.6);
@@ -217,25 +224,40 @@ void main(){
        jet banded from end to end reads as corduroy. */
     float ph = 7.5*sqrt(z + 0.6) + uTime*0.6;
     float cs = cos(ph);
-    float cellW = exp(-z / (7.0*pw));
+    float cellW = exp(-z / (11.0*pw));
     /* The core is bright *between* the knots too, but not by much: the
        modulation has to survive a stop or two of over-exposure, or the
        cells vanish into a flat white bar the moment the frame is dark. */
     float knot = mix(1.0, 0.45 + 1.5*pow(max(cs, 0.0), 2.0), cellW);
     // held by the field: it barely widens
-    float rc = (1.05 + 0.010*z) * (1.0 - 0.22*cs*cellW);
+    float rc = (1.02 + 0.010*z) * (1.0 - 0.24*cs*cellW);
 
     float dc = exp(-(rho*rho)/(rc*rc)*2.2) * exp(-z/Lc);
-    float rs = rc*1.8 + 0.05*z;
-    float ds = exp(-(rho*rho)/(rs*rs)*1.6) * exp(-z/(Lc*1.2));
+    /* The sheath is what the eye actually reads as the plume: it carries the
+       length, it opens, and it is thin enough to see the far wall through.
+       The cells are carried into it too — they are a property of the flow,
+       not of the core's brightness, and in the core alone they were being
+       drawn on pixels that were all clipped to the same white anyway. */
+    /* The cells neck the sheath as well as brightening it, and that is what
+       actually draws as shock diamonds: a jet that only pulses in brightness
+       reads as a flicker, one that pinches in and belly-outs reads as
+       standing shocks. */
+    float rs = (rc*1.9 + 0.055*z) * (1.0 - 0.20*cs*cellW);
+    float ds = exp(-(rho*rho)/(rs*rs)*1.5) * exp(-z/(Lc*2.6))
+             * mix(1.0, 0.44 + 1.30*pow(max(cs, 0.0), 1.6), cellW);
 
     /* The skirt: what leaves the lip unconfined. Flat across its section,
        expanding at thirty degrees, diluting as the inverse square of how far
        it has expanded. It starts at the lip, 4.2 m past the throat datum. */
     float zl = z - 4.2;
-    float rk = 3.1 + 0.58*max(zl, 0.0);
+    float rk = 3.1 + 0.40*max(zl, 0.0);
     float q = rho / rk;
-    float dk = smoothstep(-0.6, 1.5, zl) * exp(-q*q*q*q*1.1) / (1.0 + zl*zl*0.02 + max(zl, 0.0)*0.25);
+    /* Diluting as it expands. The old law fell as roughly 1/z and left the
+       skirt still going at the far wall; a cone's density goes as the inverse
+       square of its radius, and that is what makes the plume end somewhere
+       instead of leaving frame at full strength. */
+    float rr = rk / 3.1;
+    float dk = smoothstep(-0.8, 2.2, zl) * exp(-q*q*q*q*1.1) / (rr*rr);
 
     // one octave of turbulence, scrolling downstream fast; the core is nearly
     // laminar, the sheath and skirt boil
@@ -572,7 +594,7 @@ export function buildHull() {
   const PLUME_AT = [[11.0, -3.4, 24.4], [-11.0, -3.4, 24.4]];
   const drive = {
     power: plumePower, heat: plumeHeat, at: PLUME_AT, len: 24, rad: 2.6,
-    col: [0.50, 0.70, 1.0], gain: 70,
+    col: [0.50, 0.70, 1.0], gain: 118,
   };
 
   const paint = dress(new THREE.MeshStandardMaterial({
@@ -2314,7 +2336,11 @@ export function buildHull() {
            cut ran the core at 210 and the sheath at 9: a forty-metre white
            bar, lens ghosts the size of the nacelle, and an exposure that
            put the hull at black. */
-        uGain: { value: new THREE.Vector3(5, 0.03, 0.006) },
+        /* Core, sheath, skirt. The core is driven hard enough that its
+           first few metres clip pure white — it is the one thing in the game
+           that should — and the other two are what give the torch a shape at
+           all. They used to be 0.03 and 0.006, which is off. */
+        uGain: { value: new THREE.Vector3(16.0, 0.26, 0.030) },
         uDbg: { value: 0 },
       },
     });
