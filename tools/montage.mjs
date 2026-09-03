@@ -96,9 +96,10 @@ const HAND = `(g, i, n, K) => {
 }`;
 
 /* ---- the comparison shots: old build wiped to new -------------------
-   Order is the argument: a beat in the seat, then the ground inside five
-   seconds, the vista as its own wipe, then the ship and space, then the
-   rest. Each shot may set its own wipe timing (hold, wipe). */
+   The order is the argument the montage makes: a beat in the cockpit, the
+   ship arriving on a planet and the walk out of it, then flight, then the
+   habitat. Each shot may set its own wipe timing (hold, wipe) and its own
+   warm-up (warm, in frames, run before the first recorded frame). */
 const VISTA_UP = `
       g.mode = 'exterior';
       g.pose({ kind: 'terran', dist: 1.6, phase: 70, elev: 8 });
@@ -116,73 +117,71 @@ const HAB_OPEN = `
       g.player.pos.set(0.35, 0, 6.30); g.player.yaw = 0.0; g.player.pitch = -0.04;`;
 const SHOTS = [
   {
-    name: '01-seat', secs: 6, hold: 3.0, wipe: 1.0,
-    /* Standing at the seat: E, the cockpit takes the player; the wipe waits
-       until both builds are seated, because the sit itself swings the camera
-       round the chair and the two swings do not match. */
+    name: '01-cockpit', secs: 10, hold: 3.6, wipe: 1.2,
+    /* Walking up to the chair and sitting in it. The old opening started an
+       arm's length behind the backrest, which put the seat's fabric across
+       half of the first frame and then flew the camera through it; from the
+       middle of the deck the seat is a thing you approach, and `_seatPath`
+       has room to bow the eye around the headrest the way a body would. */
     setup: `
       g.director.stop(); g.setLayer('hud', false);
       g.mode = 'walk'; g.player.mode = 'walk';
       g.pose({ kind: 'terran', dist: 1.5, phase: 55, elev: 8 });
       DECK_AIM(g, 0.12);
-      g.player.pos.set(0.05, 0, -4.20); g.player.yaw = -0.42; g.player.pitch = -0.14;
+      // mid-deck, three metres back, the chair and the glass dead ahead
+      g.player.pos.set(0.10, 0, -1.85); g.player.yaw = -0.18; g.player.pitch = -0.05;
     `,
     drive: `
-      if (K.at(3)) K.tap('KeyE');
-      K.stick(0.7 * K.env(130, 175, 16), 0.3 * K.env(135, 175, 16), i > 125 ? 1 : 0);
+      // up to the chair: 38 frames of walk is 2.2 m, which stops inside the
+      // station's 1.25 m reach without walking into the pedestal
+      if (i > 8 && i < 46) K.walk();
+      if (i < 52) K.lookTo(-0.18, -0.04, 0.07, 12, 0.7);
+      if (K.at(56)) K.tap('KeyE');
+      /* Seated, the mouse flies the ship — LOOK (Alt) is what hands the head
+         back, so every seated pan holds it. Nothing until the line is across. */
+      if (i >= 156) K.hold('look');
+      if (i >= 156 && i < 214) K.lookTo(0.46, -0.30, 0.09);   // across the console
+      if (i >= 222 && i < 268) K.lookTo(-0.52, -0.06, 0.09);  // port side, out
+      if (i >= 274) K.lookTo(0.02, 0.12, 0.09);               // and up into the glass
     `,
   },
   {
-    name: '02-descent', secs: 13, solo: true, hud: true, trimWhite: true, trimStart: 4.6,
-    /* L: the descent, as the game plays it, on its own. */
+    name: '02-surface', secs: 18, hold: 9.9, wipe: 1.4, warm: 0,
+    /* The arrival, and then the ground. `land({now:true})` builds the scene in
+       one frame and still plays the touchdown crane, so this is the landing
+       without the six seconds of descent in front of it: the ship comes down
+       the last of the way on its gear, the shot cuts to the suit, and the walk
+       carries the wipe. Warm-up is zero because the 90 frames the recorder
+       normally spends settling would be spent on the crane instead — the
+       settling is done in the set-up, before the ship is on its way down. */
     setup: `
-      g.director.stop(); g.setLayer('hud', true); g.inspect({ off: true });
-      g.mode = 'exterior';
-      g.pose({ kind: 'terran', dist: 1.5, phase: 70, elev: 8 });
-    `,
-    drive: `
-      if (K.at(6)) K.tap('KeyL');
-    `,
-  },
-  {
-    name: '03-vista', secs: 10,
-    setup: `
-      g.director.stop(); g.setLayer('hud', false);${VISTA_UP}
-      // chosen by reading the placed rocks back from the placement textures
-      // and scoring 16 m lines toward the monolith: 3.3 m clear of anything
-      // over 0.8 m across and every tree at 2.6 m (the ridge's old line ran
-      // through two boulders, the next one through a shrub)
-      g.player.pos.set(89.9, 0, -191.4); g.player.yaw = 0.037; g.player.pitch = 0.02;
-    `,
-    drive: `
-      // still through the wipe; then walk
-      if (i > 68) K.walk();
-      let Y = 0.037 + (i > 68 ? Math.sin(i * 0.025) * 0.08 : 0), P = 0.03;
-      if (i > 170 && i < 230) { Y += 0.30; P = 0.20; }
-      if (i > 68) K.lookTo(Y, P, 0.08);
-    `,
-  },
-  {
-    name: '04-landed', secs: 10,
-    setup: `
-      g.director.stop(); g.setLayer('hud', false);
+      g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
       g.mode = 'exterior';
       g.pose({ kind: 'terran', dist: 1.6, phase: 70, elev: 8 });
-      await g.land(g.target, { now: true }); g.director.stop();
+      for (let k = 0; k < 90; k++) window.__step();
+      await g.land(g.target, { now: true });     // leaves the touchdown crane running
       g.setSunElevation(0.30);
       const T = g.landed.t;
       Object.defineProperty(g.landed, 't', { get: () => T, set: () => {}, configurable: true });
-      g.disembark();
-      g.player.pos.set(2.0, 0, 78); g.player.yaw = 0.0; g.player.pitch = 0.04;
     `,
     drive: `
-      if (i > 68 && i < 275) K.walk();
-      const up = 0.04 + 0.20 * K.env(200, 460, 40);
-      if (i > 68) K.lookTo(0.0 + Math.sin(i * 0.03) * 0.10, up, 0.08);
+      /* 0.0-7.6 s is the crane. Then out of the airlock: the director has to
+         be released first, because disembark() refuses while it holds the
+         camera, and the placement is explicit rather than the boarding point
+         so the walk runs the route that was scored clear of the rocks. */
+      if (K.at(234)) {
+        g.director.stop(); g.disembark();
+        g.player.pos.set(2.0, 0, 78); g.player.yaw = 0.0; g.player.pitch = 0.04;
+      }
+      if (i > 262 && i < 500) K.walk();
+      if (i > 240) {
+        const up = 0.04 + 0.20 * K.env(400, 520, 40);
+        K.lookTo(Math.sin(i * 0.022) * 0.11, up, 0.08);
+      }
     `,
   },
   {
-    name: '05-flight', secs: 11,
+    name: '03-flight', secs: 11, hold: 3.4, wipe: 1.3,
     setup: `
       g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
       g.mode = 'exterior';
@@ -194,21 +193,21 @@ const SHOTS = [
       g.ship.quat.setFromRotationMatrix(new M4().lookAt(new V(0, 0, 0), f, new V(0, 1, 0)));
     `,
     drive: `
-      if (i > 68 && i < 300) K.hold('thrUp');
+      if (i > 40 && i < 300) K.hold('thrUp');
       // no roll: the chase camera follows the hull's roll and the world
       // would wheel round the frame. Yaw and pitch carry the turn.
-      if (i > 68) K.stick(-3.2 * K.env(90, 250, 24), -0.9 * K.env(170, 270, 20));
-      if (i > 68) K.stick(-1.0 * K.env(280, 330, 20), 1.6 * K.env(275, 330, 20));
+      K.stick(-3.2 * K.env(60, 250, 24), -0.9 * K.env(150, 270, 20));
+      K.stick(-1.0 * K.env(280, 330, 20), 1.6 * K.env(275, 330, 20));
     `,
   },
   {
-    name: '06-habitat', secs: 11,
+    name: '04-habitat', secs: 11, hold: 2.9, wipe: 1.3,
     /* From the open floor by the porthole: a couple of steps in, then look
        along the lockers, across to the port, up at the ducts, and ahead. */
     setup: `${HAB_OPEN}
     `,
     drive: `
-      if (i > 68 && i < 104) { K.walk(); K.lookTo(0.0, -0.04); }
+      if (i > 40 && i < 104) { K.walk(); K.lookTo(0.0, -0.04); }
       if (i >= 110 && i < 166) K.lookTo(0.95, -0.06, 0.10);      // along the lockers
       if (i >= 174 && i < 234) K.lookTo(-1.05, -0.02, 0.10);     // across to the port
       if (i >= 242 && i < 292) K.lookTo(-0.25, 0.32, 0.10);      // up at the ducts
@@ -304,7 +303,7 @@ async function trace() {
     if (ONLY && !shot.name.includes(ONLY)) continue;
     await page.evaluate(new Function('g', `const DECK_AIM = ${DECK_AIM}; return (async () => {${PRE}${shot.setup}})()`),
       await page.evaluateHandle(() => window.__game));
-    await page.evaluate(() => { for (let i = 0; i < 90; i++) window.__step(); });
+    await page.evaluate((w) => { for (let i = 0; i < w; i++) window.__step(); }, shot.warm ?? 90);
     const n = Math.round(shot.secs * FPS);
     console.log(shot.name);
     for (let i = 0; i < n; i++) {
@@ -375,8 +374,10 @@ async function record() {
     await page.evaluate(
       new Function('g', `const DECK_AIM = ${DECK_AIM}; return (async () => {${PRE}${shot.setup}})()`),
       await page.evaluateHandle(() => window.__game));
-    // let the set-up settle: exposure, placement, any staged transition
-    await page.evaluate(() => { for (let i = 0; i < 90; i++) window.__step(); });
+    // let the set-up settle: exposure, placement, any staged transition. A
+    // shot that has to record from its own first frame — a landing plays out
+    // in the seconds this would eat — settles inside its set-up instead.
+    await page.evaluate((w) => { for (let i = 0; i < w; i++) window.__step(); }, shot.warm ?? 90);
     const ff = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y',
       '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-',
       '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p',
@@ -409,31 +410,6 @@ async function record() {
   await browser.close();
 }
 
-/* The descent spends a couple of seconds inside the cloud deck, which on a
-   trailer reads as a dropped signal. A cut from white to white is invisible,
-   so the span where the frame's mean luminance is near white is measured
-   and all but 0.4 s at either end of it is removed. */
-function trimWhite(file, out, start = 0, keep = 0.4) {
-  const log = execFileSync('ffmpeg', ['-hide_banner', '-i', file, '-vf',
-    'signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'],
-    { stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 }).toString();
-  const ts = [], ys = [];
-  for (const m of log.matchAll(/pts_time:([\d.]+)[\s\S]*?YAVG=([\d.]+)/g)) { ts.push(+m[1]); ys.push(+m[2]); }
-  // relative to the clip's own peak: letterbox bars pull a white frame down
-  const cut = Math.max(120, Math.max(...ys) * 0.9);
-  let a = -1, z = -1;
-  for (let i = 0; i < ys.length; i++) if (ys[i] > cut) { if (a < 0) a = i; z = i; }
-  if (a < 0 || ts[z] - ts[a] < keep * 2 + 0.2) { console.log('trimWhite: nothing to cut'); return file; }
-  const t1 = ts[a] + keep, t2 = ts[z] - keep;
-  // and the clip may open late: the burn through space before the entry is
-  // not the landing
-  const fc = `[0:v]trim=${start.toFixed(3)}:${t1.toFixed(3)},setpts=PTS-STARTPTS[p];[0:v]trim=${t2.toFixed(3)},setpts=PTS-STARTPTS[q];[p][q]concat=n=2:v=1:a=0[v]`;
-  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', file, '-filter_complex', fc,
-    '-map', '[v]', '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', out]);
-  console.log(`trimWhite: cut ${(t2 - t1).toFixed(1)} s of cloud from ${file.split('/').pop()}`);
-  return out;
-}
-
 function compose() {
   /* Labels as images: this ffmpeg has no drawtext (no freetype), so the
      captions are rendered once with Pillow and overlaid as PNGs. One place
@@ -461,30 +437,31 @@ im.save(${JSON.stringify(file)})`]);
   for (const shot of SHOTS) {
     if (ONLY && !shot.name.includes(ONLY)) continue;
     const a = `${OUT}/old-${shot.name}.mp4`, b = `${OUT}/new-${shot.name}.mp4`;
-    if (shot.solo) {
-      if (!fs.existsSync(b)) { console.log('missing', shot.name); continue; }
-      const out = `${OUT}/cmp-${shot.name}.mp4`;
-      let src = b;
-      if (shot.trimWhite) src = trimWhite(b, `${OUT}/trim-${shot.name}.mp4`, shot.trimStart || 0);
-      execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', src,
-        '-loop', '1', '-t', String(shot.secs), '-i', lr,
-        '-filter_complex', `[0:v][1:v]overlay=${m}:${my}:shortest=1[v]`, '-map', '[v]', ...enc, out]);
-      parts.push(out);
-      console.log('solo', shot.name);
-      continue;
-    }
     if (!fs.existsSync(a) || !fs.existsSync(b)) { console.log('missing', shot.name); continue; }
     const out = `${OUT}/cmp-${shot.name}.mp4`;
     const hold = shot.hold ?? 0.8, wipe = shot.wipe ?? 1.4;
-    /* The wipe: the new frame slides in from the left over wipe seconds while
-       both keep playing. Every comparison's drive gives no input until the
-       line has crossed, so what plays under the wipe is the same idle state
-       on both sides (wind, plumes, lights) and nothing else. A caption in
-       each top corner and a line riding the edge. */
+    /* The wipe: the new frame advances from the left over wipe seconds while
+       both keep playing.
+
+       It is a `blend`, not an `xfade`, and that is the whole difference
+       between a comparison and a mess. `xfade` restarts its *second* input at
+       the transition — the new half plays from its own frame zero while the
+       old half is `offset` seconds in — so with a 3 s hold the two sides of
+       the line were three seconds apart: on one side of the seam the pilot
+       was sitting in the chair and on the other he was still walking towards
+       it. `blend` matches the two streams by presentation time and picks
+       between them per pixel, so frame k is always against frame k and the
+       only thing the line changes is the rendering. Both builds are driven by
+       the identical input stream at the identical fixed step, so this holds
+       through a walk or a burn — the wipe no longer has to wait for a moment
+       where nothing is moving.
+
+       A caption in each top corner and a white line riding the edge. */
+    const prog = `min(1,max(0,(T-${hold.toFixed(2)})/${wipe.toFixed(2)}))`;
     const fc =
       `[0:v][2:v]overlay=W-w-${m}:${my}:shortest=1[a];` +
       `[1:v][3:v]overlay=${m}:${my}:shortest=1[b];` +
-      `[a][b]xfade=transition=wiperight:duration=${wipe.toFixed(2)}:offset=${hold.toFixed(2)}[x];` +
+      `[a][b]blend=all_expr='if(lte(X,W*(${prog})),B,A)'[x];` +
       `color=c=white@0.9:s=4x${H}:d=${shot.secs}[ln];` +
       `[x][ln]overlay=x='if(between(t,${hold},${(hold + wipe).toFixed(2)}), W*(t-${hold})/${wipe.toFixed(2)}, -10)':y=0:shortest=1[v]`;
     execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', a, '-i', b,
@@ -523,11 +500,11 @@ im.save(${JSON.stringify(file)})`]);
       '-filter_complex', fc.replace(/;$/, ''), '-map', '[v]', ...enc, out]);
   };
   const cmpAll = `${OUT}/cmp-all.mp4`, reelAll = `${OUT}/reel-all.mp4`;
-  if (parts.length) {
-    fs.writeFileSync(`${OUT}/list.txt`, parts.map((p) => `file '${p.replace(OUT + '/', '')}'`).join('\n'));
-    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0',
-      '-i', `${OUT}/list.txt`, '-c', 'copy', cmpAll]);
-  }
+  /* Dissolved, not cut. Each comparison ends on the new build and the next
+     opens on the old one, and a hard cut between those two makes the reel
+     look like it is going backwards every ten seconds; half a second of
+     dissolve reads as a scene change instead. */
+  if (parts.length) chain(parts, cmpAll, 0.5);
   if (reel.length) chain(reel, reelAll, 0.5);
   const final = [cmpAll, reelAll].filter((f) => fs.existsSync(f) && ((f === cmpAll && parts.length) || (f === reelAll && reel.length)));
   chain(final, `${OUT}/montage.mp4`, 0.8);
