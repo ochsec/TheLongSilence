@@ -2344,11 +2344,25 @@ export class Game {
       this.shineCabinLight.position.copy(_v).multiplyScalar(40);
       this.shineCabinLight.target.position.set(0, 1.0, -2.0);
     }
+    /* Both of these are the *cabin's* — the motes hanging in its air and the
+       shafts the canopy throws through them — and both were gated on
+       `mode !== 'exterior'`, which is true on a planet whether you are in the
+       ship or two hundred metres away from it in a suit. On foot the pass then
+       ran with the interior camera and the canopy sun and composited a shaft
+       of cabin light across the landscape: a soft white wash over a third of
+       the frame, in a direction that had nothing to do with the star in the
+       sky. It hid for a long time because whether the shaft lands in frame
+       depends on where the interior camera happened to stop, so it came and
+       went between takes and read as an intermittent rendering fault.
+
+       The question is not what mode the game is in, it is whether the player
+       is aboard. */
+    const aboard = this.mode !== 'exterior' && !(this.landed && this.landed.onFoot);
     this.cabinDust.update(dt, this.interiorCam, this.engine.renderer.domElement.height,
-      this.mode === 'exterior' ? 0 : 1, this.canopyLight);
+      aboard ? 1 : 0, this.canopyLight);
     // the volumetric pass reads the same camera and the same light
     const VOL = this.engine.post.volume;
-    VOL.active = this.mode !== 'exterior' && !!(this.interiorRig && this.interiorRig.visible);
+    VOL.active = aboard && !!(this.interiorRig && this.interiorRig.visible);
     VOL.camera = this.interiorCam;
     VOL.light = this.canopyLight;
     /* The flight controls move. The sidestick follows the pitch and roll
@@ -3043,6 +3057,20 @@ export class Game {
   updatePost(dt) {
     const u = this.engine.post.u;
     const ship = this.ship;
+
+    /* The cabin's volumetric shafts, switched off from the one place that runs
+       on every path. The block that arms them lives in the interior update,
+       which does not run while the player is out on a planet — so the flag
+       simply kept whatever value it had when they last stepped out of the
+       ship, and the pass went on compositing a shaft of canopy light across
+       the landscape with the interior camera and the interior sun. A soft
+       white wash over a third of the frame, pointing nowhere near the star in
+       the sky. Where it landed depended on where the interior camera had
+       stopped, so it came and went between takes and read as an intermittent
+       rendering fault rather than as a flag nobody was clearing. */
+    if (this.mode === 'exterior' || (this.landed && this.landed.onFoot)) {
+      this.engine.post.volume.active = false;
+    }
 
     // sun screen position for the god-ray pass
     _v.copy(this.star.absPos).sub(this.origin).project(this.camera);
