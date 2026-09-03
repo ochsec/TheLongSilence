@@ -925,55 +925,323 @@ function drawMain(g, game, ctx) {
   }
 }
 
+/* A dashed line whose dashes move: the one cue that says a line is a *bus*
+   rather than a border. `k` is the flow rate, and zero draws a dead link. */
+function flow(g, x0, y0, x1, y1, col, t, k) {
+  g.line(x0, y0, x1, y1, col, 1, k > 0 ? 0.35 : 0.12);
+  if (k <= 0) return;
+  const L = Math.hypot(x1 - x0, y1 - y0);
+  const n = Math.max(1, Math.floor(L / 9));
+  for (let i = 0; i < n; i++) {
+    const f = ((i + t * 0.9 * k) % n) / n;
+    g.dot(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, 1.1, col, 0.9);
+  }
+}
+
+/* A strip chart: a ring buffer drawn oldest-left, with a grid under it and the
+   live value on the right. This is the most instrument-like thing a page can
+   carry, because it is the one thing on it that is visibly *about time*. */
+function chart(g, x, y, w, h, arr, head, col, label, unit, fmt) {
+  g.fill(x, y, w, h, 'rgba(143,228,255,0.05)');
+  for (let i = 1; i < 4; i++) g.line(x, y + (h * i) / 4, x + w, y + (h * i) / 4, DIM, 1, 0.18);
+  for (let i = 1; i < 6; i++) g.line(x + (w * i) / 6, y, x + (w * i) / 6, y + h, DIM, 1, 0.12);
+  const n = arr.length;
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const v = arr[(head + i) % n];
+    pts.push([x + (w * i) / (n - 1), y + h - 2 - Math.max(0, Math.min(1, v)) * (h - 4)]);
+  }
+  g.poly(pts, col, 1.2, 0.9);
+  const last = arr[(head + n - 1) % n];
+  g.dot(pts[pts.length - 1][0], pts[pts.length - 1][1], 1.6, col);
+  g.text(label, x + 3, y + 8, { size: 5.5, color: DIM, track: 1 });
+  g.text(fmt(last) + unit, x + w - 3, y + 8, { size: 6.5, color: col, align: 'right' });
+}
+
+/**
+ * Port display: the engineering synoptic.
+ *
+ * It was four horizontal bars and three lines of type at 13 px — a settings
+ * page. An engineer's display is a *diagram*: the plant as nodes on a bus with
+ * the flow visibly moving, a rank of tank gauges, and two strip charts that
+ * show what the machine has been doing for the last thirty seconds. Type is
+ * 5.5 to 7.5 design units, which is the size a panel 0.44 m wide and a metre
+ * away is actually read at.
+ */
 function drawSystems(g, game, ctx) {
   const { w } = g;
   const ship = game.ship;
-  g.header('SYSTEMS', 16, 28, w - 32);
+  const t = ctx.time || 0;
+  const pct = (v) => `${Math.round(Math.max(0, Math.min(1, v)) * 100)}`;
+  const P = Math.min(1, 0.30 + ship.throttle * 0.55
+    + (ship.foldMode ? 0.25 : 0) + (ship.heat || 0) * 0.12);
+  const ck = game.cockpit;
+  const H = ck._hist || (ck._hist = {
+    core: new Float32Array(120).fill(ship.heat), bus: new Float32Array(120).fill(P), i: 0, t: 0,
+  });
+  if (t - H.t > 0.25) { H.t = t; H.core[H.i] = ship.heat; H.bus[H.i] = P; H.i = (H.i + 1) % 120; }
 
-  const rows = [
-    ['HULL', ship.hull, '#8affc1'],
-    ['FOLD CHARGE', ship.foldCharge, CY],
-    ['CORE TEMP', ship.heat, ship.heat > 0.82 ? '#ff6b5e' : AM],
-    ['SCANNER', 1, CY],
-  ];
-  let y = 62;
-  for (const [label, v, col] of rows) {
-    g.text(label, 16, y, { size: 13, color: DIM, track: 2 });
-    g.text(`${Math.round(v * 100)}%`, w - 16, y, { size: 13, color: col, align: 'right' });
-    g.meter(16, y + 8, w - 32, 5, v, { color: col });
-    y += 44;
+  g.fill(4, 4, w - 8, 13, 'rgba(143,228,255,0.13)');
+  g.fill(4, 4, 2, 13, CY);
+  g.text('ENGINEERING', 12, 14, { size: 7, color: CY, track: 1.6 });
+  g.text('SYNOPTIC  ·  PAGE 2/5', 76, 14, { size: 6, color: DIM, track: 1.0 });
+  g.text(`BUS ${(P * 118).toFixed(0)}V   ${(P * 42).toFixed(1)}A`, w - 8, 14,
+    { size: 7, color: VAL, align: 'right' });
+
+  // ---- PLANT: nodes on a bus
+  const pg = g.group(4, 21, 214, 150, 'PLANT  ·  POWER DISTRIBUTION');
+  {
+    const x0 = pg.x, y0 = pg.y;
+    const node = (lbl, val, x, y, nw, nh, col, on) => {
+      g.fill(x, y, nw, nh, on ? 'rgba(143,228,255,0.10)' : 'rgba(143,228,255,0.035)');
+      g.rect(x, y, nw, nh, on ? col : DIM, 1, on ? 0.75 : 0.35);
+      g.text(lbl, x + 3, y + 7, { size: 5.5, color: DIM, track: 0.8 });
+      g.text(val, x + nw - 3, y + nh - 4, { size: 7.5, color: on ? col : DIM, align: 'right' });
+    };
+    const rx = x0 + 22, ry = y0 + 62;
+    const hot = ship.heat > 0.82;
+    g.arc(rx, ry, 16, 0, 6.2832, hot ? '#ff6b5e' : AM, 1.5);
+    g.arc(rx, ry, 11, 0, 6.2832, AM, 1, 0.5);
+    for (let k = 0; k < 6; k++) {
+      const a = t * 0.6 + k * 1.047;
+      g.dot(rx + Math.cos(a) * 6, ry + Math.sin(a) * 6, 1.2, AM, 0.5 + 0.5 * ship.heat);
+    }
+    g.text('CORE', rx, ry + 27, { size: 5.5, color: DIM, align: 'center', track: 1 });
+    g.text(`${(280 + ship.heat * 620).toFixed(0)}K`, rx, ry + 36,
+      { size: 7.5, color: hot ? '#ff6b5e' : AM, align: 'center' });
+    g.text(`${pct(P)}%`, rx, ry + 45, { size: 6.5, color: DIM, align: 'center' });
+    const bx = x0 + 58;
+    g.fill(bx, y0 + 4, 3, 126, CY, 0.7);
+    g.text('MAIN BUS', bx + 7, y0 + 131, { size: 5, color: DIM, track: 0.8 });
+    flow(g, rx + 16, ry, bx, ry, CY, t, P);
+    const rows = [
+      ['FOLD COIL', `${pct(ship.foldCharge)}%`, ship.foldCharge > 0.99 ? '#8affc1' : CY, 1],
+      ['MAIN DRIVE', `${pct(ship.throttle)}%`, ship.boost > 0.1 ? AM : CY, ship.throttle > 0.01 ? 1 : 0.3],
+      ['RADIATORS', ship.heat > 0.6 ? 'HI FLOW' : 'NOMINAL', ship.heat > 0.6 ? AM : CY, 1],
+      ['SCAN ARRAY', game.scanProgress > 0.001 ? 'ACTIVE' : 'STANDBY', game.scanProgress > 0.001 ? AM : CY, game.scanProgress > 0.001 ? 1 : 0.3],
+      ['LIFE SUPPORT', 'NOMINAL', '#8affc1', 1],
+      ['AUX BUS', 'ISOLATED', DIM, 0],
+    ];
+    rows.forEach(([lbl, val, col, k], i) => {
+      const y = y0 + 3 + i * 21;
+      const nx = bx + 36;
+      flow(g, bx + 3, y + 9, nx, y + 9, col, t, k);
+      node(lbl, val, nx, y, 106, 18, col, k > 0);
+    });
   }
 
-  g.line(16, y - 6, w - 16, y - 6, DIM, 1, 0.3);
-  g.text('SYSTEM', 16, y + 20, { size: 12, color: DIM, track: 2 });
-  g.text(game.system.star.name.toUpperCase(), w - 16, y + 20, { size: 14, color: VAL, align: 'right' });
-  g.text('CATALOGUED', 16, y + 44, { size: 12, color: DIM, track: 2 });
-  g.text(String(game.discoveries.size), w - 16, y + 44, { size: 14, color: AM, align: 'right' });
-  g.text('RESONANCE', 16, y + 68, { size: 12, color: DIM, track: 2 });
-  g.text(`${game.state.resonance} / 7`, w - 16, y + 68, { size: 14, color: AM, align: 'right' });
+  // ---- STORES: tank gauges
+  const sg = g.group(222, 21, 204, 150, 'STORES  ·  CONSUMABLES');
+  {
+    const drift = (a, f) => a + 0.02 * Math.sin(t * f);
+    const tanks = [
+      ['H2', drift(0.71, 0.05), CY], ['O2', 0.84, CY], ['H2O', 0.57, CY],
+      ['RCS', drift(0.66, 0.11) - ship.throttle * 0.02, ship.throttle > 0.5 ? AM : CY],
+      ['CLNT', 0.92 - ship.heat * 0.25, ship.heat > 0.7 ? AM : '#8affc1'],
+    ];
+    const BW = 22, GAP = 14, BH = 88;
+    tanks.forEach(([lbl, v, col], i) => {
+      const x = sg.x + 6 + i * (BW + GAP);
+      g.vbar(x, sg.y + 6, BW, BH, v, { color: col, label: lbl, ticks: 5 });
+      g.text(pct(v), x + BW / 2, sg.y + BH + 22, { size: 6.5, color: col, align: 'center' });
+    });
+    g.line(sg.x, sg.y + BH + 30, sg.x + sg.w, sg.y + BH + 30, DIM, 1, 0.3);
+    const kv = (a, b, x, col = VAL) => {
+      g.text(a, x, sg.y + BH + 40, { size: 5.5, color: DIM, track: 1 });
+      g.text(b, x, sg.y + BH + 50, { size: 7.5, color: col });
+    };
+    kv('MASS', `${(41.2 + ship.hull * 0.4).toFixed(1)} t`, sg.x + 4);
+    kv('CG', `+0.${(12 + Math.round(ship.throttle * 3))} m`, sg.x + 62);
+    kv('ENDUR', ship.foldMode ? '— —' : `${(96 - ship.throttle * 40).toFixed(0)} h`, sg.x + 118, AM);
+    kv('HULL', `${pct(ship.hull)}%`, sg.x + 166, ship.hull < 0.4 ? '#ff6b5e' : '#8affc1');
+  }
+
+  // ---- TREND: two strip charts
+  const tg = g.group(4, 175, 422, 84, 'TREND  ·  30 s');
+  chart(g, tg.x, tg.y, 205, tg.h, H.core, H.i, ship.heat > 0.82 ? '#ff6b5e' : AM,
+    'CORE TEMP', 'K', (v) => (280 + v * 620).toFixed(0));
+  chart(g, tg.x + 209, tg.y, 205, tg.h, H.bus, H.i, CY, 'BUS LOAD', '%', (v) => Math.round(v * 100));
+
+  softKeys(g, ['PLANT', 'STORES', 'THERM', 'ELEC', 'FUEL', 'LOG'], [0, 1]);
 }
 
-function drawContacts(g, game, ctx) {
+/* Soft-key legends along the bottom edge, matched to the keycaps on the rail. */
+function softKeys(g, page, live) {
   const { w, h } = g;
-  g.header('CONTACTS', 16, 28, w - 32);
-  const ship = game.ship;
-  const list = game.bodies.slice()
-    .sort((a, b) => a.absPos.distanceToSquared(ship.absPos) - b.absPos.distanceToSquared(ship.absPos))
-    .slice(0, 8);
-  let y = 60;
-  for (const b of list) {
-    const d = b.absPos.distanceTo(ship.absPos) - (b.radius || 0);
-    const sel = b === game.target;
-    if (sel) g.fill(10, y - 15, w - 20, 22, 'rgba(255,196,138,0.13)');
-    const col = sel ? AM : b.kind === 'anomaly' ? '#ffa96a' : b.scanned ? '#8affc1' : '#bfe0ee';
-    g.text(b.scanned ? '✓' : b.kind === 'anomaly' ? '◆' : '·', 16, y, { size: 13, color: col });
-    g.text(b.name.slice(0, 17).toUpperCase(), 34, y, { size: 13, color: col, track: 0.5 });
-    g.text(fmtDist(Math.max(d, 0)), w - 16, y, { size: 12, color: DIM, align: 'right' });
-    y += 24;
+  const KN = page.length, KW = (w - 8 - (KN - 1) * 3) / KN, KY = h - 15;
+  for (let i = 0; i < KN; i++) {
+    const kx = 4 + i * (KW + 3);
+    const hotKey = live.includes(i);
+    g.fill(kx, KY, KW, 12, hotKey ? 'rgba(255,196,138,0.16)' : 'rgba(143,228,255,0.07)');
+    g.fill(kx, KY + 11, KW, 1, hotKey ? AM : 'rgba(143,228,255,0.24)');
+    g.text(page[i], kx + KW / 2, KY + 8.5, { size: 6.5, color: hotKey ? AM : DIM, align: 'center', track: 1.2 });
   }
-  g.line(16, h - 40, w - 16, h - 40, DIM, 1, 0.3);
-  g.text(`${game.anomalies.filter((a) => !a.scanned).length} UNRESOLVED SIGNALS`, 16, h - 18,
-    { size: 12, color: AM, track: 1.6 });
+}
+
+/**
+ * Starboard display: the sensor page.
+ *
+ * A plan-position indicator with a sweep and real contacts, the same
+ * contacts as a range-ordered list, a spectrum the contacts leave peaks in,
+ * and a log. Nothing on it is a full-width bar.
+ */
+function drawContacts(g, game, ctx) {
+  const { w } = g;
+  const ship = game.ship;
+  const t = ctx.time || 0;
+  const range = ctx.radarRange || 1;
+  const fwd = _v1.set(0, 0, -1).applyQuaternion(ship.quat);
+  const up = _v2.set(0, 1, 0).applyQuaternion(ship.quat);
+  const rt = _v3.crossVectors(fwd, up).normalize();
+  const list = (game.bodies || []).filter((b) => b !== ship)
+    .map((b) => {
+      const rel = _v0.copy(b.absPos).sub(ship.absPos);
+      const d = rel.length() || 1;
+      return { b, d, f: rel.dot(fwd) / d, r: rel.dot(rt) / d,
+        brg: Math.atan2(rel.dot(rt), rel.dot(fwd)) * 57.2958 };
+    })
+    .sort((a, b) => a.d - b.d);
+
+  g.fill(4, 4, w - 8, 13, 'rgba(143,228,255,0.13)');
+  g.fill(4, 4, 2, 13, CY);
+  g.text('SENSORS', 12, 14, { size: 7, color: CY, track: 1.6 });
+  g.text('PASSIVE ARRAY  ·  PAGE 3/5', 56, 14, { size: 6, color: DIM, track: 1.0 });
+  g.text(`RNG ${fmtDist(range)}`, w - 8, 14, { size: 7, color: VAL, align: 'right' });
+
+  // ---- PPI
+  const pp = g.group(4, 21, 214, 178, 'TACTICAL  ·  PPI  ·  NOSE UP');
+  {
+    const cx = pp.x + pp.w / 2, cy = pp.y + pp.h / 2 + 1, R = 72;
+    g.dot(cx, cy, R, 'rgba(143,228,255,0.035)');
+    for (const f of [1 / 3, 2 / 3, 1]) g.arc(cx, cy, R * f, 0, 6.2832, 'rgba(143,228,255,0.38)', f === 1 ? 1.2 : 0.8);
+    for (let b = 0; b < 360; b += 10) {
+      const a = (b - 90) * 0.017453, l = b % 30 === 0 ? 5 : 2.5;
+      g.line(cx + Math.cos(a) * (R - l), cy + Math.sin(a) * (R - l),
+        cx + Math.cos(a) * R, cy + Math.sin(a) * R, 'rgba(143,228,255,0.5)', 1);
+    }
+    g.line(cx - R, cy, cx + R, cy, DIM, 1, 0.25);
+    g.line(cx, cy - R, cx, cy + R, DIM, 1, 0.25);
+    for (const [b, s] of [[0, '000'], [90, '090'], [180, '180'], [270, '270']]) {
+      const a = (b - 90) * 0.017453;
+      g.text(s, cx + Math.cos(a) * (R + 9), cy + Math.sin(a) * (R + 9) + 2,
+        { size: 5, color: DIM, align: 'center' });
+    }
+    g.text(fmtDist(range / 3), cx + 3, cy - R / 3 - 2, { size: 4.5, color: DIM });
+    g.text(fmtDist(range * 2 / 3), cx + 3, cy - R * 2 / 3 - 2, { size: 4.5, color: DIM });
+    // the sweep and its afterglow, turning with the holographic plot
+    const sa = -t * 1.15;
+    for (let k = 10; k >= 0; k--) {
+      const a = sa - 1.5708 + k * 0.05;
+      g.line(cx, cy, cx + Math.cos(a) * R, cy + Math.sin(a) * R, CY, k === 0 ? 1.2 : 2.2,
+        k === 0 ? 0.9 : 0.10 * (1 - k / 11));
+    }
+    // contacts
+    let n = 0;
+    for (const it of list) {
+      if (it.d > range || n++ > 12) continue;
+      const k = it.d / range;
+      const px = cx + it.r * k * R, py = cy - it.f * k * R;
+      const sel = it.b === game.target;
+      const col = sel ? AM : it.b.kind === 'anomaly' ? '#ffa96a' : it.b.scanned ? '#8affc1' : CY;
+      if (it.b.kind === 'star') {
+        g.line(px - 4, py, px + 4, py, col, 1.2); g.line(px, py - 4, px, py + 4, col, 1.2);
+      } else if (it.b.kind === 'anomaly') {
+        g.poly([[px, py - 3.5], [px + 3.5, py], [px, py + 3.5], [px - 3.5, py]], col, 1.2, 1, true);
+      } else {
+        g.dot(px, py, 2.4, col, it.b.scanned ? 1 : 0.55);
+        g.arc(px, py, 2.4, 0, 6.2832, col, 1);
+      }
+      if (sel) {
+        g.rect(px - 6, py - 6, 12, 12, AM, 1);
+        g.line(px + 6, py - 6, px + 14, py - 12, AM, 1, 0.8);
+        g.text(String(it.b.name).toUpperCase().slice(0, 12), px + 15, py - 13, { size: 5.5, color: AM });
+      } else if (n < 5) {
+        g.text(String(it.b.name).toUpperCase().slice(0, 9), px + 4, py + 7, { size: 4.5, color: col, alpha: 0.8 });
+      }
+    }
+    // own ship
+    g.poly([[cx, cy - 5], [cx + 3.5, cy + 4], [cx - 3.5, cy + 4]], HI, 1.2, 1, true);
+    g.text(`${list.filter((it) => it.d <= range).length} IN RNG`, pp.x + 2, pp.y + pp.h - 2, { size: 5, color: DIM, track: 0.8 });
+    g.text(game.autopilot ? 'AP TRACK' : 'PASSIVE', pp.x + pp.w - 2, pp.y + pp.h - 2,
+      { size: 5, color: game.autopilot ? AM : DIM, align: 'right', track: 0.8 });
+  }
+
+  // ---- LIST
+  const lg = g.group(222, 21, 204, 108, 'CONTACTS  ·  RANGE ORDER');
+  {
+    g.text('ID', lg.x + 2, lg.y + 6, { size: 4.5, color: DIM, track: 0.8 });
+    g.text('RANGE', lg.x + 134, lg.y + 6, { size: 4.5, color: DIM, align: 'right', track: 0.8 });
+    g.text('BRG', lg.x + 160, lg.y + 6, { size: 4.5, color: DIM, align: 'right', track: 0.8 });
+    g.text('SIG', lg.x + 190, lg.y + 6, { size: 4.5, color: DIM, align: 'right', track: 0.8 });
+    for (let i = 0; i < 8; i++) {
+      const y = lg.y + 16 + i * 10.5;
+      const it = list[i];
+      if (!it) { g.text('—', lg.x + 8, y, { size: 6, color: DIM }); continue; }
+      const sel = it.b === game.target;
+      if (sel) g.fill(lg.x, y - 7, lg.w, 10, 'rgba(255,196,138,0.13)');
+      const col = sel ? AM : it.b.kind === 'anomaly' ? '#ffa96a' : it.b.scanned ? '#8affc1' : VAL;
+      g.text(it.b.scanned ? '◆' : it.b.kind === 'anomaly' ? '◇' : '·', lg.x + 2, y, { size: 6, color: col });
+      g.text(String(it.b.name).toUpperCase().slice(0, 15), lg.x + 10, y, { size: 6, color: col, track: 0.4 });
+      g.text(fmtDist(Math.max(0, it.d - (it.b.radius || 0))), lg.x + 134, y, { size: 6, color: DIM, align: 'right' });
+      g.text(`${it.brg >= 0 ? '+' : ''}${it.brg.toFixed(0)}°`, lg.x + 160, y, { size: 6, color: DIM, align: 'right' });
+      const sg = Math.max(0.06, Math.min(1, 2.4 / (1 + it.d / 2000)));
+      g.fill(lg.x + 168, y - 5, 28, 4, 'rgba(143,228,255,0.08)');
+      g.fill(lg.x + 168, y - 5, 28 * sg, 4, sel ? AM : CY, sel ? 0.9 : 0.4);
+    }
+  }
+
+  // ---- SPECTRUM
+  const sp = g.group(222, 133, 204, 66, 'EM SPECTRUM  ·  0.3 – 30 GHz');
+  {
+    const N = 26, BW = (sp.w - 4) / N;
+    const hash = (s) => { let x = 0; for (const ch of String(s)) x = (x * 31 + ch.charCodeAt(0)) >>> 0; return x; };
+    for (let i = 0; i < N; i++) {
+      let v = 0.08 + 0.10 * Math.abs(Math.sin(i * 1.7 + t * 0.7)) + 0.06 * Math.abs(Math.sin(i * 5.3 - t * 2.1));
+      let col = CY;
+      for (const it of list.slice(0, 8)) {
+        const bin = hash(it.b.name) % N;
+        const s = Math.max(0.06, Math.min(1, 2.4 / (1 + it.d / 2000)));
+        const dd = Math.abs(bin - i);
+        if (dd < 3) { v += s * (dd === 0 ? 0.8 : dd === 1 ? 0.35 : 0.12) * (0.85 + 0.15 * Math.sin(t * 3 + i)); if (dd === 0 && it.b === game.target) col = AM; }
+      }
+      v = Math.min(1, v);
+      const x = sp.x + 2 + i * BW, hh = sp.h - 12;
+      g.fill(x, sp.y + hh - hh * v, BW - 1.5, hh * v, col, 0.45);
+      g.fill(x, sp.y + hh - hh * v, BW - 1.5, 1.5, col);
+    }
+    for (let i = 1; i < 4; i++) g.line(sp.x, sp.y + ((sp.h - 12) * i) / 4, sp.x + sp.w, sp.y + ((sp.h - 12) * i) / 4, DIM, 1, 0.15);
+    g.text('0.3', sp.x + 2, sp.y + sp.h - 1, { size: 4.5, color: DIM });
+    g.text('3', sp.x + sp.w / 2, sp.y + sp.h - 1, { size: 4.5, color: DIM, align: 'center' });
+    g.text('30 GHz', sp.x + sp.w - 2, sp.y + sp.h - 1, { size: 4.5, color: DIM, align: 'right' });
+  }
+
+  // ---- LOG
+  const lo = g.group(4, 203, 422, 56, 'SIGNAL LOG');
+  {
+    const unres = game.anomalies.filter((a) => !a.scanned).length;
+    const tick = Math.floor(t * 0.5);
+    const near = list[0];
+    const log = [
+      ['ARR', 'PASSIVE SWEEP NOMINAL'],
+      ['TRK', near ? `${String(near.b.name).toUpperCase().slice(0, 14)}  ${fmtDist(near.d)}` : 'NO CONTACTS'],
+      ['SIG', unres ? `${unres} UNRESOLVED IN SYSTEM` : 'ALL SIGNALS RESOLVED'],
+      ['IFF', 'NO RESPONSE  ·  40 000 y'],
+      ['CAL', `GAIN ${(0.62 + 0.03 * Math.sin(t * 0.2)).toFixed(2)}  NF 1.4 dB`],
+    ];
+    for (let i = 0; i < 4; i++) {
+      const row = log[(tick + i) % log.length];
+      const y = lo.y + 8 + i * 9;
+      g.text(`${String(Math.floor(t * 10 + i * 37) % 1000).padStart(3, '0')}`, lo.x + 2, y, { size: 5.5, color: DIM });
+      g.text(row[0], lo.x + 22, y, { size: 6, color: AM, track: 0.8 });
+      g.text(row[1], lo.x + 44, y, { size: 6, color: DIM, track: 0.4 });
+    }
+    g.fill(lo.x + 300, lo.y, 1, lo.h, DIM, 0.3);
+    g.text(String(unres), lo.x + 360, lo.y + 24, { size: 22, color: AM, align: 'center' });
+    g.text('UNRESOLVED', lo.x + 360, lo.y + 36, { size: 5.5, color: AM, align: 'center', track: 1.4 });
+    g.text('SIGNALS', lo.x + 360, lo.y + 43, { size: 5.5, color: DIM, align: 'center', track: 1.4 });
+  }
+
+  softKeys(g, ['PPI', 'LIST', 'SPEC', 'IFF', 'RNG+', 'RNG−'], [0, 1]);
 }
 
 /**

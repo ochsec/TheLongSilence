@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { buildConsoleDecals } from './ConsoleDecals.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { makeInteriorMaterials, dressedVariant, withKitAo, emissive, emissiveWeld, bindGlass, INTERIOR_LAYER } from './interiorMaterials.js';
+import { makeInteriorMaterials, dressedVariant, withKitAo, emissive, emissiveWeld, bindGlass, INTERIOR_LAYER, stripLogDepth } from './interiorMaterials.js';
 
 /* ============================================================================
    The habitable module of the Pale Seeker, built in metres.
@@ -448,7 +449,11 @@ export function buildInterior(assets = {}) {
   const KC = !aoTex ? KA : {
     ...KA,
     KIT_HULL: cp(M.hull, 0.30),
-    KIT_DARK: cp(M.dark, 0.28),
+    /* Detail contrast held down on the flight deck's structure: at 1.15 the
+       plate tile's mottle, projected at 0.28 m, read as blotched camouflage
+       across the pedestal and the fascias. Painted alloy is nearly flat paint
+       with its wear in the corners, which the AO and the micro layer supply. */
+    KIT_DARK: cp(M.dark, 0.28, { detail: 0.58 }),
     KIT_ACCENT: cp(M.accent, 0.34),
     /* KIT_SHELL is deliberately NOT in this list, and that is the fix rather
        than an omission.
@@ -473,11 +478,53 @@ export function buildInterior(assets = {}) {
   };
   const CP_PIECES = new Set(['cp_tub', 'cp_coaming', 'cp_pedestal', 'cp_seat',
     'cp_controls', 'cp_overhead', 'cp_canopy', 'cp_stow']);
+  /* The glare shield is anti-glare black on every flight deck ever built,
+     for the reason in its name — and the kit carries it in the same painted
+     grey as the fascias under it, so the top of the console and the panel it
+     shades were one value and one substance. The shield is baked into the
+     same mesh as the fascias (cp_coaming, KIT_DARK), so it is split off here
+     by position: every triangle whose centroid sits above the aft band or
+     forward of the crown belongs to the shield. Matte, near-black, almost no
+     wear-through: paint on a casting nobody touches. */
+  const shieldMat = aoTex ? dressedVariant(M.dark,
+    { aoMap: aoTex, aoMapIntensity: 0.9, color: new THREE.Color(0x232527) },
+    { tile: 0.28, detail: 0.55, roughLo: 0.74, roughHi: 0.97, bare: 0.12,
+      wear: 0.35, dust: 0.45, sheenKill: 0.8, edgeTint: [0.40, 0.42, 0.45] }) : null;
+  const splitShield = (geo) => {
+    const idx = geo.index;
+    const pos = geo.attributes.position;
+    const a = [], b = [];
+    const n = idx ? idx.count : pos.count;
+    const at = (i) => (idx ? idx.getX(i) : i);
+    for (let i = 0; i < n; i += 3) {
+      const i0 = at(i), i1 = at(i + 1), i2 = at(i + 2);
+      const cy = (pos.getY(i0) + pos.getY(i1) + pos.getY(i2)) / 3;
+      const cz = (pos.getZ(i0) + pos.getZ(i1) + pos.getZ(i2)) / 3;
+      (cy > 1.062 || cz < -6.50 ? a : b).push(i0, i1, i2);
+    }
+    const mk = (list) => {
+      const g = new THREE.BufferGeometry();
+      for (const k of Object.keys(geo.attributes)) g.setAttribute(k, geo.attributes[k]);
+      g.setIndex(list);
+      return g;
+    };
+    return [mk(a), mk(b)];
+  };
   const placeKit = (name, x, y, z, ry = 0) => {
     const parts = kit[name];
     if (!parts) return false;
     const set = CP_PIECES.has(name) ? KC : KA;
     for (const p of parts) {
+      if (name === 'cp_coaming' && p.mat === 'KIT_DARK' && shieldMat) {
+        const [sh, rest] = splitShield(p.geo);
+        for (const [g, mat] of [[sh, shieldMat], [rest, set[p.mat]]]) {
+          const m = new THREE.Mesh(g, mat);
+          m.position.set(x, y, z);
+          m.userData.kit = true;
+          add(m);
+        }
+        continue;
+      }
       const m = new THREE.Mesh(p.geo, set[p.mat] || set.KIT_HULL);
       m.position.set(x, y, z);
       if (ry) m.rotation.y = ry;
@@ -1297,15 +1344,22 @@ export function buildInterior(assets = {}) {
        this deck ran seventeen of them and took the seated frame from 120 fps
        to 53. What is here is the smallest set that still gives four colour
        temperatures with visible falloff between them. */
-    // 1. coaming wash, aimed steeply down the panel face
-    spot(0.0, 1.04, -6.62, 0.0, 0.48, -6.14, 0xffe2c4, 24, 0.95, 512);
+    /* 1. coaming wash. It sat at y 1.04 / z -6.62, which is *inside* the
+       glare shield's casting — 70 mm above the lamp slot the strip lives in —
+       so its own shadow map swallowed almost everything it was pointed at:
+       switching it off measured no visible change on the pedestal at all, and
+       the whole lower frame was lit by the cool overhead point alone, which is
+       why it came back one blue-grey. It hangs just under the slot now, aimed
+       down the panel and across the pedestal plate, and it is the warm key
+       against the overhead's cool fill. */
+    spot(0.0, 0.95, -6.56, 0.0, 0.55, -5.85, 0xffe2c4, 34, 0.95, 1024);
     /* 2. the overhead console's own downwash, cool against the coaming's warm.
        Demoted from a shadowed spot to a point: it sat on the centreline 0.24 m
        from the coaming wash and 0.43 m from the key, so it was paying for a
        depth map to cast nothing that the other two were not already casting.
        As a point it still does the job it is actually here for, which is
        putting a cool value on the overhead panel's underside. */
-    pl(0.0, 2.03, -6.26, 0xcfe0f2, 4.5, 1.5);
+    pl(0.0, 2.03, -6.26, 0xcfe0f2, 2.8, 1.5);
     /* 2b. and a *grazing* one along the console's own face, from the lit lip
        aft. Every source over the flight deck pointed down and away from the
        overhead panel, so the best-modelled surface in the ship — raised
@@ -1349,11 +1403,62 @@ export function buildInterior(assets = {}) {
      * it. Everything mounted through this helper is on the fascia now. */
   const RC = Math.cos(-0.60), RS = Math.sin(-0.60);
   const onPanel = (u, v, n) => [u, 0.805 + v * RC + n * -RS, -6.30 + v * RS + n * RC];
-  // annunciator row along the top of the centre fascia
-  for (let k = 0; k < 6; k++) {
-    const p = onPanel(-0.26 + k * 0.104, 0.252, 0.032);
-    add(sbox(0.062, 0.016, 0.005,
-      emissive(k === 2 ? 0xffb060 : 0x5fc0ff, 2.4), p[0], p[1], p[2]));
+  /* Annunciator row along the top of the centre fascia. Six legend lamps:
+     a lit face with the caption knocked out of it in charcoal, which is what
+     an annunciator *is*, and the reason a row of plain lit blocks read as a
+     strip of LEDs. Three are lit, one is amber, two are dark with the legend
+     just readable in the housing — a panel with every lamp on is a test. The
+     faces are one canvas on one quad strip and one draw call; the housings
+     behind them stay welded emissives at a fraction of the old gain, so the
+     lamp still throws a little light onto the bezel rail. */
+  {
+    const LEG = [['HULL', 0x9fd8ff, 1], ['PWR BUS', 0x9fd8ff, 1], ['MASTER CAUTION', 0xffb060, 1],
+      ['FOLD DRV', 0x9fd8ff, 0], ['NAV LOCK', 0x9fd8ff, 1], ['SCAN ARR', 0xffb060, 0]];
+    const cv = document.createElement('canvas');
+    cv.width = 6 * 248; cv.height = 64;
+    const c = cv.getContext('2d');
+    LEG.forEach(([txt, hex, on], k) => {
+      const x = k * 248;
+      const col = '#' + hex.toString(16).padStart(6, '0');
+      c.fillStyle = on ? col : '#0d0f11';
+      c.fillRect(x, 0, 248, 64);
+      // a lens: lighter centre, darker rim, and a hairline split
+      const gr = c.createRadialGradient(x + 124, 32, 10, x + 124, 32, 150);
+      gr.addColorStop(0, 'rgba(255,255,255,0.18)');
+      gr.addColorStop(1, 'rgba(0,0,0,0.30)');
+      c.fillStyle = gr; c.fillRect(x, 0, 248, 64);
+      c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(x, 0, 248, 3); c.fillRect(x, 61, 248, 3);
+      c.fillRect(x, 0, 3, 64); c.fillRect(x + 245, 0, 3, 64);
+      c.font = '700 26px "Futura", "Avenir Next Condensed", "Arial Narrow", Arial, sans-serif';
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillStyle = on ? '#1a1b1d' : '#2a2c2f';
+      const parts = txt.split(' ');
+      if (parts.length > 1 && txt.length > 8) {
+        c.font = '700 22px "Futura", "Avenir Next Condensed", "Arial Narrow", Arial, sans-serif';
+        c.fillText(parts[0], x + 124, 20); c.fillText(parts.slice(1).join(' '), x + 124, 44);
+      } else c.fillText(txt, x + 124, 33);
+    });
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    const mat = stripLogDepth(new THREE.MeshBasicMaterial({
+      map: tex, color: new THREE.Color(1.7, 1.7, 1.7), toneMapped: true,
+    }));
+    const parts = [];
+    for (let k = 0; k < 6; k++) {
+      const p = onPanel(-0.26 + k * 0.104, 0.252, 0.032);
+      const on = LEG[k][2];
+      add(sbox(0.062, 0.016, 0.005, emissive(LEG[k][1], on ? 0.5 : 0.04), p[0], p[1], p[2]));
+      const q = new THREE.PlaneGeometry(0.060, 0.0145);
+      const uv = q.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setX(i, (k + uv.getX(i)) / 6);
+      q.rotateX(-0.60);
+      const f = onPanel(-0.26 + k * 0.104, 0.252, 0.032 + 0.0028);
+      q.translate(f[0], f[1], f[2]);
+      parts.push(q);
+    }
+    const m = new THREE.Mesh(mergeGeometries(parts, false), mat);
+    m.userData.dynamic = true; m.userData.noShadow = true;
+    add(m);
   }
   /* Column of status lamps up each divider post. Placed in world coordinates
      against the post the kit actually builds — z -6.400..-6.318 — and on its
@@ -1410,7 +1515,11 @@ export function buildInterior(assets = {}) {
   /* One short-range lamp per display, coloured to its content. The screens
      were the brightest thing in the cockpit and no light left them: a lit
      panel that does not touch the surface it is set into reads as a decal. */
-  if (haveKit) pl(0.0, 0.90, -6.12, 0x8fd0ff, 4.2, 1.35);
+  /* Pulled from 4.2 at a saturated cyan to 2.4 at a pale one. At the old
+     value it was the brightest thing on the pedestal by a factor of three and
+     the whole lower frame came back one blue-grey: the warm coaming wash never
+     got a look in. The screens still touch the plate; they no longer own it. */
+  if (haveKit) pl(0.0, 0.90, -6.12, 0xb4d8f2, 2.4, 1.35);
 
   /* Radar well rim, hung just inside the machined chamfer and *below* the
      plate, so it lights the inside of the dish rather than sitting on top of
@@ -1502,6 +1611,10 @@ export function buildInterior(assets = {}) {
   scr('lower', 0.28, 0.044, 0.125, 0.87212, -5.48991, -0.534, 0, 0,
     { res: 480, ss: 3, spill: 0.020, spillZ: 0.028, spillGain: 0.85 });
 
+
+  /* Print: data plates, stencils, key legends and hazard frames, on the
+     surfaces the kit gives them. See ConsoleDecals.js. */
+  if (haveKit) add(buildConsoleDecals());
 
   stations.push({
     id: 'seat', label: 'TAKE THE HELM', hint: 'Fly the ship',

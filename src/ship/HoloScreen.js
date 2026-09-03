@@ -221,6 +221,21 @@ void main(){
      Most of that job belongs to the cover pane in front now — this is the
      second surface, the emitter's own front polariser, so it is weaker. */
   vec3 refl = cabinEnv(reflect(-V, N)) * fres * uEnvGain;
+  /* Dust on the front polariser, lit by the room. It is what gives a real
+     display an *uneven* black: brighter where the coaming wash reaches it,
+     dark in the band under the bezel's top rail where the recess shadows it,
+     and it does not move with the image. Without it the black level was a
+     uniform reflectance and the panel read as a rectangle cut out of the
+     fascia rather than a glass surface sunk into it. */
+  {
+    vec2 mm = (uv - 0.5) * uSize;
+    float top = (0.5 - uv.y) * uSize.y;              // metres down from the top edge
+    float rec = 1.0 - 0.62 * exp(-max(top, 0.0) / 0.024);
+    float side = 1.0 - 0.30 * exp(-min(uv.x, 1.0 - uv.x) * uSize.x / 0.018);
+    float dust = 0.55 + 0.45 * fract(sin(dot(floor(mm * 90.0), vec2(12.9898, 78.233))) * 43758.5);
+    dust = mix(dust, 1.0, 0.6) * (0.85 + 0.15 * sin(mm.x * 210.0 + sin(mm.y * 37.0) * 3.0));
+    col += cabinEnv(N) * uEnvGain * 0.032 * rec * side * dust;
+  }
   col = col*vig*uPower + refl;
 
   // ---- power-up: a bright line sweeps down, the image resolves behind it
@@ -393,6 +408,26 @@ void main(){
   float wipe = 0.5 + 0.5*sin(m.x*54.0 + vnoise(m*11.0)*7.0);
   float grime = uGrime * wipe * (0.20 + 0.80*fres);
   col += vec3(0.62, 0.70, 0.82) * grime * 0.55;
+
+  /* Fingerprints. Four of them, where a gloved thumb lands when the pilot
+     leans on the bezel: the lower corners and beside the soft keys. Each is
+     an oily ellipse that scatters the room a little and carries a ridge
+     pattern only visible close to, and the whole thing is gated on the
+     reflection strength so square-on it is nothing and at a glance across the
+     pane it is the thing that says someone has touched this. */
+  {
+    float fp = 0.0;
+    vec2 q = m / vHalf;                              // -1..1 across the pane
+    vec2 P0 = vec2( 0.62, -0.58), P1 = vec2(-0.70, -0.52);
+    vec2 P2 = vec2( 0.80,  0.05), P3 = vec2(-0.30, -0.78);
+    vec2 sc = vec2(1.0, 1.6);
+    fp += exp(-dot((q - P0) * sc, (q - P0) * sc) * 34.0);
+    fp += exp(-dot((q - P1) * sc, (q - P1) * sc) * 40.0) * 0.8;
+    fp += exp(-dot((q - P2) * sc, (q - P2) * sc) * 46.0) * 0.6;
+    fp += exp(-dot((q - P3) * sc, (q - P3) * sc) * 52.0) * 0.5;
+    float ridge = 0.6 + 0.4 * sin(length(m - vec2(0.31, -0.16) * vHalf) * 2600.0 + vnoise(m * 40.0) * 5.0);
+    col += vec3(0.70, 0.74, 0.80) * fp * ridge * uGrime * 2.4 * (0.15 + 0.85 * fres) * (0.6 + 0.4 * uPower);
+  }
 
   /* The pane edge. A bevel round a 4 mm plate returns a hard bright line, and
      because the plate stands proud of the display that line moves against the
@@ -1001,6 +1036,19 @@ export class ScreenGfx {
     c.save(); c.globalAlpha = alpha;
     c.strokeStyle = color; c.lineWidth = width; c.lineCap = 'round';
     c.beginPath(); c.arc(cx, cy, r, a0, a1); c.stroke();
+    c.restore();
+    return this;
+  }
+
+  /** A polyline, optionally closed. */
+  poly(pts, color = CY, width = 1, alpha = 1, close = false) {
+    const c = this.c;
+    c.save(); c.globalAlpha = alpha;
+    c.strokeStyle = color; c.lineWidth = width; c.lineJoin = 'round';
+    c.beginPath();
+    pts.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])));
+    if (close) c.closePath();
+    c.stroke();
     c.restore();
     return this;
   }

@@ -21,7 +21,7 @@ const page = await browser.newPage({
 });
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));
 page.on('console', (m) => { if (m.type() === 'error') console.log('[err]', m.text()); });
-await page.goto('http://localhost:5173/' + (opt('q', null) ? '?q=' + opt('q') : ''), { waitUntil: 'domcontentloaded' });
+await page.goto((process.env.GAME_URL || 'http://localhost:5173') + '/' + (opt('q', null) ? '?q=' + opt('q') : ''), { waitUntil: 'domcontentloaded' });
 const AFTER = opt('after', null);
 const out = await bootGame(page, { setup: EXPR, settle: (SHOT || AFTER) ? SETTLE : 0, after: AFTER });
 if (out !== undefined && out !== null) console.log(JSON.stringify(out, null, 2));
