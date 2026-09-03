@@ -284,7 +284,13 @@ void main(){
      back to something that looks like a star. */
   float want = max(aSize * 1.15, 4.0);
   float spread = pow((aSize*aSize) / (want*want), 0.78);
-  gl_PointSize = want * uPixel * tw;
+  /* The quad is twice the star. A dark frame opens the exposure up until the
+     brighter stars clip, and a clipped star drawn on a quad the size of its
+     core is a hard four-pixel square with cut corners — a sky full of them
+     read as a particle effect in every burn shot. The profile below carries
+     a wing out to the quad edge, so a star that saturates grows a round halo
+     instead of a square. The core itself is no wider than it was. */
+  gl_PointSize = want * 2.0 * uPixel * tw;
   vCol  = aColor * uBoost * tw * spread;
   vCore = aSize;
 }
@@ -309,10 +315,11 @@ void main(){
   // into the little squares-with-an-x that made the sky look like stuck
   // pixels. The flux is conserved in the vertex stage, so spreading the core
   // costs brightness rather than adding it.
-  float core  = exp(-r*r*5.0);
-  float skirt = exp(-r*r*1.4)*0.38;
-  float wing  = exp(-r*1.9)*0.12;
-  float a = (core + skirt + wing) * (1.0 - smoothstep(0.82, 1.0, r));
+  // r is 1 at the quad edge, which is two star radii out
+  float core  = exp(-r*r*20.0);
+  float skirt = exp(-r*r*5.6)*0.38;
+  float wing  = exp(-r*4.2)*0.14;
+  float a = (core + skirt + wing) * (1.0 - smoothstep(0.75, 1.0, r));
   gl_FragColor = vec4(vCol * a, 1.0);
 }
 `;
@@ -390,10 +397,19 @@ export function makeStarField(count, seed, radius = 4.0e6) {
     pos[i * 3 + 1] = tmp.y * radius;
     pos[i * 3 + 2] = tmp.z * radius;
 
-    // magnitude: heavy power law — a few brilliant stars, a haze of faint ones
+    /* Magnitudes. Star counts go as N(<m) ~ 10^(0.6 m) and flux as
+       10^(-0.4 m), so the flux of the u-th brightest fraction of the sky is
+       u^(-2/3): the faintest star is 1, the median 1.6, the brightest of
+       fourteen thousand about 590. The old u^5.5 ramp was far too flat at
+       the top — the top five per cent of the field sat within a stop of the
+       brightest star, so seven hundred stars saturated whenever the frame
+       was dark, and a cluster crossing a burn shot drew as a spray of hot
+       blobs. Under this law a handful blaze, a few hundred are pinpoints,
+       and the rest are a haze that comes and goes with the exposure. */
     const u = rnd();
-    const bright = Math.pow(u, 5.5);
-    const size = 1.05 + bright * 7.5;
+    const lum = Math.pow(Math.max(u, 1 / count), -2 / 3);
+    const bright = Math.min(1, Math.log10(lum) / 2.77);     // 0..1 on a log scale
+    const size = 1.05 + bright * 6.5;
     siz[i] = size;
     pha[i] = rnd();
 
@@ -412,7 +428,7 @@ export function makeStarField(count, seed, radius = 4.0e6) {
        giants in it. Sampling the *population* without the luminosity leaves
        the field a wash of orange confetti. */
     const lumBias = kelvin < 4000 ? 0.30 : kelvin < 6000 ? 0.70 : kelvin < 9000 ? 1.35 : 2.40;
-    const inten = (0.30 + bright * 9.0) * lumBias;
+    const inten = 0.08 * lum * lumBias;
     col[i * 3] = c.r * inten;
     col[i * 3 + 1] = c.g * inten;
     col[i * 3 + 2] = c.b * inten;
