@@ -115,9 +115,76 @@ const HAB_OPEN = `
       DECK_AIM(g);
       // the open floor aft of the table: more than a metre from every wall
       g.player.pos.set(0.35, 0, 6.30); g.player.yaw = 0.0; g.player.pitch = -0.04;`;
+/* The cabin's detail shots. Each one is a locked-off close framing with the
+   hand's drift and tremor under it and nothing else: the point is a single
+   fitting or a single run of pipework seen clearly, not a tour. Three short
+   plain comparisons read the difference far better than one sweeping
+   walk-around did — a moving camera gives the eye something else to do while
+   the line is crossing, and the improvement goes past unnoticed. */
+const CABIN = (x, z, yaw, pitch) => `
+      g.director.stop(); g.setLayer('hud', false);
+      g.mode = 'walk'; g.player.mode = 'walk';
+      g.pose({ kind: 'terran', dist: 1.35, phase: 50, elev: 8 });
+      DECK_AIM(g);
+      g.player.pos.set(${x}, 0, ${z}); g.player.yaw = ${yaw}; g.player.pitch = ${pitch};`;
+const HOLD = (yaw, pitch) => `
+      K.lookTo(${yaw} + Math.sin(i * 0.0075) * 0.055, ${pitch} + Math.sin(i * 0.0052 + 1.1) * 0.022, 0.05, 6);`;
+
 const SHOTS = [
   {
-    name: '01-cockpit', secs: 10, hold: 3.6, wipe: 1.2,
+    name: '01-touchdown', secs: 7.5, hold: 2.6, wipe: 1.4, warm: 0,
+    /* The arrival, and the most dramatic thing in the montage, so it opens.
+       `land({now:true})` builds the ground scene in one frame and still plays
+       the touchdown crane, which is the landing without the six seconds of
+       descent through space in front of it: the ship comes down the last
+       ninety metres on its gear while the camera lets go of it.
+
+       7.5 s is deliberate — the director's shot is 7.6 — because the frame
+       after it releases cuts to the idle landed crane, which is a different
+       camera looking at the hull side-on, and that read as a one-frame
+       flicker in the middle of the shot. Ending before the release removes
+       the seam rather than papering over it. Warm-up is zero for the same
+       reason the shot exists: the recorder's 90 settling frames would be
+       spent on the crane, so the settling happens in the set-up instead,
+       before the ship is on its way down. */
+    setup: `
+      g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
+      g.mode = 'exterior';
+      g.pose({ kind: 'terran', dist: 1.6, phase: 70, elev: 8 });
+      for (let k = 0; k < 90; k++) window.__step();
+      await g.land(g.target, { now: true });     // leaves the touchdown crane running
+      g.setSunElevation(0.30);
+      const T = g.landed.t;
+      Object.defineProperty(g.landed, 't', { get: () => T, set: () => {}, configurable: true });
+    `,
+    drive: '',
+  },
+  {
+    name: '02-surface', secs: 11, hold: 2.6, wipe: 1.4,
+    /* Out of the airlock and away from the ship. The set-up lands, releases
+       the director and steps out, so the 90 warm frames are spent letting the
+       scatter re-centre on the new camera — the first frame after a
+       disembark has a leaf placed at the lens that is gone by the second. */
+    setup: `
+      g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
+      g.mode = 'exterior';
+      g.pose({ kind: 'terran', dist: 1.6, phase: 70, elev: 8 });
+      await g.land(g.target, { now: true }); g.director.stop();
+      g.setSunElevation(0.30);
+      const T = g.landed.t;
+      Object.defineProperty(g.landed, 't', { get: () => T, set: () => {}, configurable: true });
+      g.disembark();
+      // the route scored clear of the placed rocks, walking in on the hull
+      g.player.pos.set(2.0, 0, 78); g.player.yaw = 0.0; g.player.pitch = 0.04;
+    `,
+    drive: `
+      if (i > 24 && i < 300) K.walk();
+      const up = 0.04 + 0.20 * K.env(210, 320, 40);
+      K.lookTo(Math.sin(i * 0.022) * 0.11, up, 0.08);
+    `,
+  },
+  {
+    name: '03-cockpit', secs: 10, hold: 3.6, wipe: 1.2,
     /* Walking up to the chair and sitting in it. The old opening started an
        arm's length behind the backrest, which put the seat's fabric across
        half of the first frame and then flew the camera through it; from the
@@ -146,42 +213,30 @@ const SHOTS = [
     `,
   },
   {
-    name: '02-surface', secs: 18, hold: 9.9, wipe: 1.4, warm: 0,
-    /* The arrival, and then the ground. `land({now:true})` builds the scene in
-       one frame and still plays the touchdown crane, so this is the landing
-       without the six seconds of descent in front of it: the ship comes down
-       the last of the way on its gear, the shot cuts to the suit, and the walk
-       carries the wipe. Warm-up is zero because the 90 frames the recorder
-       normally spends settling would be spent on the crane instead — the
-       settling is done in the set-up, before the ship is on its way down. */
-    setup: `
-      g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
-      g.mode = 'exterior';
-      g.pose({ kind: 'terran', dist: 1.6, phase: 70, elev: 8 });
-      for (let k = 0; k < 90; k++) window.__step();
-      await g.land(g.target, { now: true });     // leaves the touchdown crane running
-      g.setSunElevation(0.30);
-      const T = g.landed.t;
-      Object.defineProperty(g.landed, 't', { get: () => T, set: () => {}, configurable: true });
-    `,
-    drive: `
-      /* 0.0-7.6 s is the crane. Then out of the airlock: the director has to
-         be released first, because disembark() refuses while it holds the
-         camera, and the placement is explicit rather than the boarding point
-         so the walk runs the route that was scored clear of the rocks. */
-      if (K.at(234)) {
-        g.director.stop(); g.disembark();
-        g.player.pos.set(2.0, 0, 78); g.player.yaw = 0.0; g.player.pitch = 0.04;
-      }
-      if (i > 262 && i < 500) K.walk();
-      if (i > 240) {
-        const up = 0.04 + 0.20 * K.env(400, 520, 40);
-        K.lookTo(Math.sin(i * 0.022) * 0.11, up, 0.08);
-      }
-    `,
+    /* Aft down the length of the cabin. The overhead was a bare tube and two
+       strip lights; it carries a pipe run, cable trays, conduit boxes and
+       sconces now, and the deck under it has crates and grating on it. */
+    name: '04-corridor', secs: 7, hold: 2.4, wipe: 1.3,
+    setup: CABIN(0.10, -1.20, 3.14, -0.02),
+    drive: HOLD(3.14, -0.02),
   },
   {
-    name: '03-flight', secs: 11, hold: 3.4, wipe: 1.3,
+    /* The port-side wall at arm's length: the boxed wall lamp is a lathed
+       sconce with a bulb in it, and the blank panel beside it is a rack, a
+       coiled hose and a stowed bag. */
+    name: '05-fittings', secs: 6.5, hold: 2.2, wipe: 1.3,
+    setup: CABIN(0.55, 5.60, -1.57, 0.02),
+    drive: HOLD(-1.57, 0.02),
+  },
+  {
+    /* Straight up at the deckhead over the nav table — ducting, conduit and
+       stencilling where there was a flat ceiling. */
+    name: '06-overhead', secs: 6.5, hold: 2.2, wipe: 1.3,
+    setup: CABIN(0.10, 1.60, 3.14, 0.42),
+    drive: HOLD(3.14, 0.42),
+  },
+  {
+    name: '07-flight', secs: 11, hold: 3.4, wipe: 1.3,
     setup: `
       g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
       g.mode = 'exterior';
@@ -198,20 +253,6 @@ const SHOTS = [
       // would wheel round the frame. Yaw and pitch carry the turn.
       K.stick(-3.2 * K.env(60, 250, 24), -0.9 * K.env(150, 270, 20));
       K.stick(-1.0 * K.env(280, 330, 20), 1.6 * K.env(275, 330, 20));
-    `,
-  },
-  {
-    name: '04-habitat', secs: 11, hold: 2.9, wipe: 1.3,
-    /* From the open floor by the porthole: a couple of steps in, then look
-       along the lockers, across to the port, up at the ducts, and ahead. */
-    setup: `${HAB_OPEN}
-    `,
-    drive: `
-      if (i > 40 && i < 104) { K.walk(); K.lookTo(0.0, -0.04); }
-      if (i >= 110 && i < 166) K.lookTo(0.95, -0.06, 0.10);      // along the lockers
-      if (i >= 174 && i < 234) K.lookTo(-1.05, -0.02, 0.10);     // across to the port
-      if (i >= 242 && i < 292) K.lookTo(-0.25, 0.32, 0.10);      // up at the ducts
-      if (i >= 294) K.lookTo(0.12, -0.02, 0.09);                 // and ahead
     `,
   },
 ];
