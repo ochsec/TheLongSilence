@@ -109,10 +109,10 @@ const HAND = `(g, i, n, K) => {
 }`;
 
 /* ---- the comparison shots: old build wiped to new -------------------
-   The order is the argument the montage makes: a beat in the cockpit, the
-   ship arriving on a planet and the walk out of it, then flight, then the
-   habitat. Each shot may set its own wipe timing (hold, wipe) and its own
-   warm-up (warm, in frames, run before the first recorded frame). */
+   The order is the argument the montage makes: the ship on a planet, the two
+   strongest interior details, then the cockpit and flight. Each shot may set
+   its own wipe timing (hold, wipe) and its own warm-up (warm, in frames, run
+   before the first recorded frame). */
 /* The sun on the ground, pinned by *direction* rather than by elevation.
 
    `Game.setSunElevation` bisects the landed clock for a target `uSunDir.y`,
@@ -174,7 +174,7 @@ const HOLD = (yaw, pitch) => `
 
 const SHOTS = [
   {
-    name: '01-surface', secs: 7.5, hold: 1.1, wipe: 1.0,
+    name: '01-surface', secs: 4.2, hold: 1.0, wipe: 0.9,
     /* Out of the airlock and away from the ship. The set-up lands, releases
        the director and steps out, so the 90 warm frames are spent letting the
        scatter re-centre on the new camera — the first frame after a
@@ -190,13 +190,29 @@ const SHOTS = [
       g.player.pos.set(2.0, 0, 78); g.player.yaw = 0.0; g.player.pitch = 0.04;
     `,
     drive: `
-      if (i > 20 && i < 208) K.walk();
-      const up = 0.04 + 0.20 * K.env(118, 205, 30);
+      if (i > 12 && i < 118) K.walk();
+      const up = 0.04 + 0.18 * K.env(62, 126, 22);
       K.lookTo(Math.sin(i * 0.022) * 0.11, up, 0.08);
     `,
   },
   {
-    name: '02-cockpit', secs: 7.5, hold: 2.6, wipe: 1.0,
+    /* Aft down the length of the cabin. The overhead was a bare tube and two
+       strip lights; it carries a pipe run, cable trays, conduit boxes and
+       sconces now, and the deck under it has crates and grating on it. */
+    name: '03-corridor', secs: 4.0, hold: 0.9, wipe: 0.9,
+    setup: CABIN(0.10, -1.20, 3.14, -0.02),
+    drive: HOLD(3.14, -0.02),
+  },
+  {
+    /* The port-side wall at arm's length: the boxed wall lamp is a lathed
+       sconce with a bulb in it, and the blank panel beside it is a rack, a
+       coiled hose and a stowed bag. */
+    name: '04-fittings', secs: 4.0, hold: 0.9, wipe: 0.9,
+    setup: CABIN(0.55, 5.60, -1.57, 0.02),
+    drive: HOLD(-1.57, 0.02),
+  },
+  {
+    name: '02-cockpit', secs: 5.6, hold: 2.6, wipe: 0.9,
     /* Walking up to the chair and sitting in it. The old opening started an
        arm's length behind the backrest, which put the seat's fabric across
        half of the first frame and then flew the camera through it; from the
@@ -222,28 +238,11 @@ const SHOTS = [
       /* Across the console and back, and it stays *on* the console. It used
          to finish tilted up into the glass, which takes the one thing the
          beat exists to show out of frame on the last note of it. */
-      if (i >= 112 && i < 168) K.lookTo(0.46, -0.28, 0.09);   // the starboard page
-      if (i >= 174) K.lookTo(-0.34, -0.22, 0.09);             // and across to the port one
+      if (i >= 112) K.lookTo(0.44, -0.28, 0.10);              // across the instruments
     `,
   },
   {
-    /* Aft down the length of the cabin. The overhead was a bare tube and two
-       strip lights; it carries a pipe run, cable trays, conduit boxes and
-       sconces now, and the deck under it has crates and grating on it. */
-    name: '03-corridor', secs: 5.5, hold: 1.0, wipe: 1.0,
-    setup: CABIN(0.10, -1.20, 3.14, -0.02),
-    drive: HOLD(3.14, -0.02),
-  },
-  {
-    /* The port-side wall at arm's length: the boxed wall lamp is a lathed
-       sconce with a bulb in it, and the blank panel beside it is a rack, a
-       coiled hose and a stowed bag. */
-    name: '04-fittings', secs: 5.5, hold: 1.0, wipe: 1.0,
-    setup: CABIN(0.55, 5.60, -1.57, 0.02),
-    drive: HOLD(-1.57, 0.02),
-  },
-  {
-    name: '05-flight', secs: 8, hold: 1.5, wipe: 1.0,
+    name: '05-flight', secs: 4.6, hold: 1.4, wipe: 0.9,
     setup: `
       g.director.stop(); g.setLayer('hud', false); g.inspect({ off: true });
       g.mode = 'exterior';
@@ -255,11 +254,12 @@ const SHOTS = [
       g.ship.quat.setFromRotationMatrix(new M4().lookAt(new V(0, 0, 0), f, new V(0, 1, 0)));
     `,
     drive: `
-      if (i > 26) K.hold('thrUp');
+      // early, so the torch is at full length by the time the line crosses
+      if (i > 6) K.hold('thrUp');
       // no roll: the chase camera follows the hull's roll and the world
       // would wheel round the frame. Yaw and pitch carry the turn.
-      K.stick(-3.2 * K.env(44, 182, 20), -0.9 * K.env(110, 196, 18));
-      K.stick(-1.0 * K.env(196, 240, 16), 1.6 * K.env(192, 240, 16));
+      K.stick(-3.2 * K.env(20, 104, 16), -0.9 * K.env(58, 116, 14));
+      K.stick(-1.0 * K.env(112, 138, 12), 1.6 * K.env(110, 138, 12));
     `,
   },
 ];
@@ -553,8 +553,10 @@ im.save(${JSON.stringify(file)})`]);
      look like it is going backwards every ten seconds; half a second of
      dissolve reads as a scene change instead. A third of a second, not a
      half: long enough to read as a change of place, short enough that the
-     reel never sits still. */
-  if (parts.length) chain(parts, cmpAll, 0.35);
+     reel never sits still. Two tenths, against a beat whose whole tail is
+     two seconds: any longer and the dissolve is a sixth of the shot and the
+     join reads as mush rather than as a cut. */
+  if (parts.length) chain(parts, cmpAll, 0.2);
   if (reel.length) chain(reel, reelAll, 0.5);
   const final = [cmpAll, reelAll].filter((f) => fs.existsSync(f) && ((f === cmpAll && parts.length) || (f === reelAll && reel.length)));
   chain(final, `${OUT}/montage.mp4`, 0.8);
