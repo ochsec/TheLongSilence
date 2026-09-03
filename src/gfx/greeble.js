@@ -822,6 +822,7 @@ ${gate}    vec2 t = (vec2(${A}, ${B}) - vec2(${f(a0)}, ${f(b0)})) / vec2(${f(a1 
    the system — a couple of hundred draws — to light two nozzles. */
 const PLUME_DECL = /* glsl */`
 uniform float uPlumePow;
+uniform float uPlumeHeat;
 float plumeSeg(vec3 A, float len, float rad, vec3 P, vec3 N){
   float t = clamp(P.z - A.z, 0.0, len);
   vec3 L = vec3(A.x, A.y, A.z + t) - P;
@@ -928,22 +929,45 @@ export function dress(mat, o = {}) {
     let plumeDecl = '', plumeCode = '';
     if (plume) {
       shader.uniforms.uPlumePow = plume.power;
+      shader.uniforms.uPlumeHeat = plume.heat || { value: 0 };
       plumeDecl = PLUME_DECL;
       const c = plume.col || [0.60, 0.76, 1.0];
       const seg = plume.at.map((a) =>
         `      pg += plumeSeg(vec3(${f(a[0])}, ${f(a[1])}, ${f(a[2])}), `
         + `${f(plume.len ?? 22)}, ${f(plume.rad ?? 2.4)}, vShipPos, vShipNrm);`).join('\n');
+      /* The bell walls: radial distance from each torch axis and distance
+         along it, for the heat term below. The carved bell runs from the
+         throat (0.8 m ahead of the datum) to the lip 4.2 m aft of it. */
+      const bell = plume.at.map((a) =>
+        `      { vec2 dr = vShipPos.xy - vec2(${f(a[0])}, ${f(a[1])}); float az = vShipPos.z - ${f(a[2])};`
+        + ` float rr = length(dr);`
+        + ` float wall = smoothstep(1.0, 1.5, rr) * (1.0 - smoothstep(3.4, 4.2, rr));`
+        + ` float along = smoothstep(-1.4, -0.6, az) * (1.0 - smoothstep(3.0, 4.6, az));`
+        + ` bh = max(bh, wall * along * mix(1.0, 0.22, clamp((az + 0.8) / 5.0, 0.0, 1.0))); }`).join('\n');
       plumeCode = /* glsl */`
     {
       float pg = 0.0;
 ${seg}
-      // a floor, so the bell is still lit from inside when the drive is idling
-      vec3 pc = vec3(${f(c[0])}, ${f(c[1])}, ${f(c[2])})
+      /* Colour temperature follows the torch: cold and blue at idle, white
+         under boost. A floor, so the bell is still lit from inside when the
+         drive is idling. */
+      vec3 pc = mix(vec3(${f(c[0])}, ${f(c[1])}, ${f(c[2])}), vec3(0.96, 0.95, 1.0), smoothstep(0.3, 1.3, uPlumePow))
               * (pg * ${f(plume.gain ?? 40)} * max(uPlumePow, 0.075));
       reflectedLight.directDiffuse += pc * BRDF_Lambert(material.diffuseContribution) * cav;
       // the nozzle lip and the alloy aft of it pick it up as a highlight too
       reflectedLight.directSpecular += pc * material.specularColorBlended
                                      * (0.35 / (1.0 + rgh*rgh*22.0)) * cav;
+
+      /* Bell heat. A radiatively cooled nozzle runs to a dull orange glow
+         after a minute at full thrust — it is the one warm thing on a cold
+         drive and what says the metal is *hot* rather than lit. Keyed on the
+         bell geometry rather than a material so the carved bell and its
+         liner both carry it, hottest at the throat, fading to the lip. It
+         lags the throttle by a long way (see Ship.updateVisuals). */
+      float bh = 0.0;
+${bell}
+      totalEmissiveRadiance += vec3(1.0, 0.20, 0.04) * bh * uPlumeHeat * 0.26
+                             + vec3(1.0, 0.52, 0.20) * bh * bh * uPlumeHeat * uPlumeHeat * 0.34;
     }`;
     }
 

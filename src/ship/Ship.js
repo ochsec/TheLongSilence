@@ -10,6 +10,7 @@ export class Ship {
     this.model = built.root;
     this.object.add(this.model);
     this.engineMats = built.engineMats;
+    this.plumeHeat = built.plumeHeat;
     this.radiator = built.radiator;
     this.vanes = built.vanes;
     this.dishPivot = built.dishPivot;
@@ -128,6 +129,14 @@ export class Ship {
       m.uniforms.uTime.value = time;
       m.uniforms.uPower.value = this.power;
     }
+    /* The bell's glow. Metal takes tens of seconds to come up to colour and
+       longer to cool, so this is a slow spring behind the drive: a ship that
+       has just cut its throttle still has orange bells, which is the detail
+       that says it was burning. Boost pushes it past the full-throttle
+       steady state. */
+    const wantHeat = Math.min(1.35, Math.max(0, this.power - 0.12) * 1.15);
+    const heatRate = wantHeat > (this.plumeHeat.value || 0) ? 0.16 : 0.045;
+    this.plumeHeat.value += (wantHeat - this.plumeHeat.value) * Math.min(1, dt * heatRate);
 
     // Waste heat lags the drive by a long way — the vanes are still glowing
     // minutes after a burn, which is the detail that sells them as radiators

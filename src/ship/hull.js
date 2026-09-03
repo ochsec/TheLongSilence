@@ -45,38 +45,57 @@ import { LOGD_V_PARS, LOGD_V, LOGD_F_PARS, LOGD_F } from '../gfx/glsl/noise.js';
 
 /* ============================================================ engine plume
 
-   A fusion torch, and the thing that has to be true about it before anything
-   else is that it is *hot*. After auto-exposure bottoms out and the
-   pre-contrast curve has run, a pixel needs something like 120 units of scene
-   radiance before AgX returns white — so a plume authored at 3, as this one
-   was, can never clip and reads as a pale sticker whatever else is done to it.
-   The core here runs past 200 at full throttle and clips; the skirt does not,
-   which is the other half of the job — a torch that clips everywhere is a
-   light meter problem, and it takes the hull down with it.
+   A fusion torch: a magnetically collimated plasma jet leaving a bell into
+   hard vacuum. Three things have to be true about it.
 
-   The second thing is that it is a volume. The mesh is a cone of revolution,
-   *added* rather than blended, and the shading is the chord the view ray cuts
-   through it rather than the shell it happens to hit — see the note in the
-   fragment shader. That is the whole difference between a plume and a
-   lens-shaped decal: it is bright down the axis, thin at the edge, and it
-   stays that way from every angle.
+   It is *hot*. After auto-exposure bottoms out and the pre-contrast curve has
+   run, a pixel needs something like 120 units of scene radiance before AgX
+   returns white. The core here integrates to several hundred at full
+   throttle and clips — it is one of the few things in the game allowed to —
+   and looking down the axis from astern it integrates to thousands, which is
+   what looking into a rocket nozzle is. The skirt around it never clips.
 
-   The third is that it lights things. `plume` on the hull materials puts a
-   segment source down the axis of each torch, which is what finally puts light
-   inside the bells. */
+   It is a *volume*, and it is marched. The old cone shaded the shell it
+   happened to hit and estimated the chord from one dot product, which held
+   up from abeam and fell apart from every other angle: dead astern it was a
+   ring, from a forward quarter it was a decal. The mesh here is only a
+   bounding cone. The fragment intersects the view ray with that cone
+   analytically, clips to the live length, and integrates an analytic
+   density along it: a narrow core with standing shock cells in its first
+   third, a recombination sheath round it, and the underexpanded skirt — the
+   part of the exhaust the field does not hold, leaving the lip and expanding
+   at thirty degrees into nothing, thin, fast fading, the one cue that says
+   there is no air here. Twelve steps, ordered jitter, one octave of noise.
+
+   It *lights things*. `plume` on the hull materials puts a segment source
+   down each axis (see greeble.js) and a heat term on the bell walls, so the
+   liner is lit from inside and the nozzle skirt glows dull orange the way a
+   radiatively cooled bell does. Throttle and boost read as length,
+   brightness and colour temperature: idle is a short violet-blue flicker in
+   the throat, full throttle a white core in a blue sheath, boost a longer,
+   harder, whiter jet with the sheath pushed out to violet. */
+
+/* Bounding cone, hull metres, per nacelle: r = PLUME_K (z' + PLUME_ZOFF) with
+   z' measured from the throat datum. It passes just inside the carved liner
+   (1.44 at the throat, 3.2 at the lip 4.2 m aft) so the bell walls occlude
+   the core from the side exactly as a real bell does, and opens at 23
+   degrees beyond the lip to hold the skirt. */
+const PLUME_K = 0.42;
+const PLUME_ZOFF = 3.42;
 
 const PLUME_VERT = /* glsl */`
 ${LOGD_V_PARS}
-varying vec2 vUvP;
-varying vec3 vNv;
-varying vec3 vVv;
-varying vec3 vAx;
+attribute vec3 aCenter;    // throat datum, hull metres
+uniform float uLen;        // live length of the volume, metres
+varying vec3 vLocal;       // this vertex, hull metres
+varying vec3 vCen;
 void main(){
-  vUvP = uv;
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  vVv = -mv.xyz;                       // toward the eye, view space
-  vNv = normalMatrix * normal;
-  vAx = normalMatrix * vec3(0.0, 0.0, 1.0);
+  float z = position.z * uLen;
+  float r = ${PLUME_K.toFixed(3)} * (z + ${PLUME_ZOFF.toFixed(3)});
+  vec3 p = aCenter + vec3(position.x * r, position.y * r, z);
+  vLocal = p;
+  vCen = aCenter;
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
 ${LOGD_V}
 }
@@ -85,110 +104,161 @@ ${LOGD_V}
 const PLUME_FRAG = /* glsl */`
 precision highp float;
 ${LOGD_F_PARS}
-varying vec2 vUvP;
-varying vec3 vNv;
-varying vec3 vVv;
-varying vec3 vAx;
+varying vec3 vLocal;
+varying vec3 vCen;
+uniform vec3  uCamLocal;   // camera, hull metres
+uniform float uLen;
 uniform float uTime;
 uniform float uPower;
-uniform vec3  uColA;      // throat, hottest
-uniform vec3  uColB;      // cooled sheath
-uniform vec3  uColC;      // the ionised fringe, coldest
+uniform vec3  uColA;       // continuum, the hottest
+uniform vec3  uColB;       // recombination sheath
+uniform vec3  uColC;       // the skirt, coldest
+uniform vec3  uGain;       // core, sheath, skirt radiance scales
+uniform float uDbg;        // 0 off; 1 span; 2 nearest rho; 3 t0; 4 a
 
-float ph(vec2 p){ return fract(sin(dot(p, vec2(41.7, 289.3)))*43758.5453); }
-float pn(vec2 p){
-  vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
-  return mix(mix(ph(i), ph(i+vec2(1,0)), f.x),
-             mix(ph(i+vec2(0,1)), ph(i+vec2(1,1)), f.x), f.y);
+const float K  = ${PLUME_K.toFixed(3)};
+const float ZO = ${PLUME_ZOFF.toFixed(3)};
+const int   STEPS = 12;
+
+float h31(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7)))*43758.5453); }
+float vn3(vec3 p){
+  vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return mix(mix(mix(h31(i), h31(i+vec3(1,0,0)), f.x), mix(h31(i+vec3(0,1,0)), h31(i+vec3(1,1,0)), f.x), f.y),
+             mix(mix(h31(i+vec3(0,0,1)), h31(i+vec3(1,0,1)), f.x), mix(h31(i+vec3(0,1,1)), h31(i+vec3(1,1,1)), f.x), f.y), f.z);
 }
 
 void main(){
-  float t = clamp(vUvP.y, 0.0, 1.0);           // 0 at the throat -> 1 at the tip
-
-  /* Throttle. Below about a twentieth there is no torch at all — only the
-     throat core, which is the drive lit and idling. A plume that is always
-     burning is a plume the eye stops reading, and a full-length one in a
-     parked shot walks the auto-exposure down and takes the hull with it.
-     Tested first because this cone is twenty-six metres long and covers a large
-     part of the frame at chase distance: the idle case must not pay for the
-     noise, and the branch is uniform, so it costs nothing when it is taken. */
+  /* Throttle. Below a few per cent there is no torch, only the throat core
+     (a separate quad). Uniform branch: the idle case pays nothing. */
   float pw = clamp(uPower, 0.0, 1.8);
   float lit = smoothstep(0.02, 0.30, pw);
-  if (lit < 0.002) {
-    gl_FragColor = vec4(0.0);
-${LOGD_F}
-    return;
-  }
+  if (lit < 0.002) { gl_FragColor = vec4(0.0); ${LOGD_F} return; }
   pw = max(pw, 0.10);
 
-  vec3 N = normalize(vNv), V = normalize(vVv), A = normalize(vAx);
+  /* ---- the ray, in plume space: origin at the throat datum, +z downstream */
+  vec3 O = uCamLocal - vCen;
+  vec3 D = normalize(vLocal - uCamLocal);
+  float tFar = length(vLocal - uCamLocal);     // the far wall is this fragment
 
-  /* ---- the chord, not the shell ---------------------------------------
-     For a convex body of revolution the length of gas a view ray crosses is
-     2R|N.V| at the point where it enters, and that ray passes the axis at
-     R.sqrt(1-(N.V)^2). So one dot product gives both how much plume is in
-     front of this pixel and *where across the plume* it is — and because the
-     cone is drawn double sided and added, the near and far faces sum to the
-     whole chord for nothing. Shading a shell without this is limb-bright,
-     which is exactly backwards: it draws a bright ring and a hollow middle.
+  /* Cone x^2 + y^2 = K^2 (z + ZO)^2, then the slab 0 <= z <= uLen. The
+     quadratic covers both nappes; which side of the apex the inside interval
+     lies on is decided by where the ray is heading. */
+  float kk = K*K;
+  float oz = O.z + ZO;
+  float a = D.x*D.x + D.y*D.y - kk*D.z*D.z;
+  float b = 2.0*(O.x*D.x + O.y*D.y - kk*oz*D.z);
+  float c = O.x*O.x + O.y*O.y - kk*oz*oz;
+  float disc = b*b - 4.0*a*c;
+  float t0, t1;
+  if (abs(a) < 1e-5) {
+    // grazing the cone angle exactly: one crossing, inside on the far side
+    float tc = -c / b;
+    t0 = (b < 0.0) ? tc : -1e9;  t1 = (b < 0.0) ? 1e9 : tc;
+  } else if (disc < 0.0) {
+    // misses the double cone entirely: inside only if a < 0 (then the whole
+    // ray is inside one nappe) — otherwise nothing
+    if (a > 0.0) { gl_FragColor = vec4(0.0); ${LOGD_F} return; }
+    t0 = -1e9; t1 = 1e9;
+  } else {
+    float sq = sqrt(disc);
+    float r0 = (-b - sq) / (2.0*a), r1 = (-b + sq) / (2.0*a);
+    float lo = min(r0, r1), hi = max(r0, r1);
+    if (a > 0.0) { t0 = lo; t1 = hi; }
+    // a < 0: inside is (-inf, lo] U [hi, inf); the nappe ahead of the apex
+    // is the one the ray runs toward along +z
+    else if (D.z > 0.0) { t0 = hi; t1 = 1e9; }
+    else { t0 = -1e9; t1 = lo; }
+  }
+  // the slab
+  if (abs(D.z) > 1e-6) {
+    float s0 = (0.0 - O.z) / D.z, s1 = (uLen - O.z) / D.z;
+    t0 = max(t0, min(s0, s1)); t1 = min(t1, max(s0, s1));
+  } else if (O.z < 0.0 || O.z > uLen) { gl_FragColor = vec4(0.0); ${LOGD_F} return; }
+  t0 = max(t0, 0.0);
+  t1 = min(t1, tFar);
+  if (t1 <= t0 + 1e-3) { gl_FragColor = vec4(0.0); ${LOGD_F} return; }
 
-     Looking straight down the axis is the one case the identity does not
-     cover — N.V goes to zero all round the rim while the true chord is the
-     whole remaining length of the torch — so it is blended out by how axial
-     the view is. That is the view from dead astern, which is the view the
-     plume has to survive. */
-  float nv = abs(dot(N, V));
-  float axial = abs(dot(A, V));
-  float rr = sqrt(max(0.0, 1.0 - nv*nv));      // 0 on the axis, 1 at the edge
-  float chord = mix(nv*0.92 + 0.08, 1.35, axial*axial*axial);
+  /* ---- the plasma ------------------------------------------------------
+     Lengths in metres. Lc is the e-folding length of the core and the one
+     number throttle and boost mostly change; the cells and the skirt follow
+     it. Colour temperature follows power too: a cold jet is all
+     recombination light (blue), a hot one is continuum (white). */
+  float Lc = 2.5 + 5.5*pw;
+  float hot = smoothstep(0.25, 1.25, pw);
+  vec3 coreCol = mix(mix(uColB, uColA, 0.55), uColA, hot);
+  vec3 sheathCol = mix(uColB, mix(uColB, uColA, 0.35), hot*0.6);
+  vec3 skirtCol = mix(uColC, uColB, 0.25 + 0.35*hot);
 
-  /* Radial temperature. A fusion exhaust is not one colour: the collimated
-     core is white with the blue barely in it, the sheath around it is where
-     the recombination light comes from, and the outermost skirt is cold
-     enough to go violet. */
-  vec3 col = mix(uColA, uColB, smoothstep(0.05, 0.52, rr));
-  col = mix(col, uColC, smoothstep(0.50, 1.0, rr));
+  float span = t1 - t0;
+  float dt = span / float(STEPS);
+  if (uDbg > 0.5 && uDbg < 5.5) {
+    float minRho = 1e9;
+    for (int i = 0; i < STEPS; i++) { vec3 P = O + D*(t0 + dt*(float(i) + 0.5)); minRho = min(minRho, length(P.xy)); }
+    vec3 o = uDbg < 1.5 ? vec3(span/60.0) : uDbg < 2.5 ? vec3(minRho/10.0) : uDbg < 3.5 ? vec3(t0/200.0)
+           : uDbg < 4.5 ? vec3(max(a, 0.0), max(-a, 0.0), 0.0)
+           : vec3(tFar < t0 - 1.0 ? 1.0 : 0.0, (tFar >= t0 - 1.0 && tFar <= t1 + 1.0) ? 1.0 : 0.0, tFar > t1 + 1.0 ? 1.0 : 0.0);
+    gl_FragColor = vec4(o * 0.5, 1.0);
+    ${LOGD_F}
+    return;
+  }
+  // interleaved gradient noise: a low-discrepancy per-pixel offset, not
+  // white noise — white noise against a bright source reads as crawl
+  float ign = fract(52.9829189 * fract(0.06711056*gl_FragCoord.x + 0.00583715*gl_FragCoord.y));
+  float t = t0 + dt*ign;
+  vec3 acc = vec3(0.0);
+  for (int i = 0; i < STEPS; i++) {
+    vec3 P = O + D*t;
+    float z = P.z;
+    float rho = length(P.xy);
 
-  // Axial density: dense and collimated at the throat, thinning fast as the
-  // flow expands and cools.
-  float dens = pow(1.0 - t*0.97, 2.9);
+    /* Standing shock cells in the collimated core: the flow leaves the throat
+       a little over-pressured against the field, necks, recompresses, and
+       repeats with a growing pitch as it thins. Only in the first third; a
+       jet banded from end to end reads as corduroy. */
+    float ph = 7.5*sqrt(z + 0.6) + uTime*0.6;
+    float cs = cos(ph);
+    float cellW = exp(-z / (7.0*pw));
+    /* The core is bright *between* the knots too, but not by much: the
+       modulation has to survive a stop or two of over-exposure, or the
+       cells vanish into a flat white bar the moment the frame is dark. */
+    float knot = mix(1.0, 0.45 + 1.5*pow(max(cs, 0.0), 2.0), cellW);
+    // held by the field: it barely widens
+    float rc = (1.05 + 0.010*z) * (1.0 - 0.22*cs*cellW);
 
-  /* Standing shock cells. Closely spaced at the throat and stretching out as
-     the flow expands, and only in the first third — a torch banded from end to
-     end reads as corduroy. */
-  float cell = 0.5 + 0.5*sin(pow(t, 0.70)*30.0 - uTime*8.0);
-  cell *= smoothstep(0.40, 0.03, t) * (1.0 - rr*0.6);
+    float dc = exp(-(rho*rho)/(rc*rc)*2.2) * exp(-z/Lc);
+    float rs = rc*1.8 + 0.05*z;
+    float ds = exp(-(rho*rho)/(rs*rs)*1.6) * exp(-z/(Lc*1.2));
 
-  /* Turbulent break-up downstream, and a fast flicker near the throat. There
-     is no scene texture to refract here so this stands in for heat shimmer:
-     the density itself boils, which is what the eye reads as heat. One octave
-     — this shader covers a large, doubled-up area of the frame and the second
-     octave cost four sines a fragment for something nothing could see. */
-  float turb = pn(vec2(t*8.0 - uTime*2.6, rr*3.4 + uTime*0.7));
-  float boil = mix(1.0, 0.42 + turb*1.10, smoothstep(0.06, 0.72, t));
-  float flick = 0.94 + 0.06*sin(uTime*41.0 + t*23.0);
+    /* The skirt: what leaves the lip unconfined. Flat across its section,
+       expanding at thirty degrees, diluting as the inverse square of how far
+       it has expanded. It starts at the lip, 4.2 m past the throat datum. */
+    float zl = z - 4.2;
+    float rk = 3.1 + 0.58*max(zl, 0.0);
+    float q = rho / rk;
+    float dk = smoothstep(-0.6, 1.5, zl) * exp(-q*q*q*q*1.1) / (1.0 + zl*zl*0.02 + max(zl, 0.0)*0.25);
 
-  // radial falloff at the skirt, so the cone has no hard edge anywhere
-  float skirt = 1.0 - smoothstep(0.55, 1.0, rr);
+    // one octave of turbulence, scrolling downstream fast; the core is nearly
+    // laminar, the sheath and skirt boil
+    float n = vn3(vec3(P.xy*0.55, z*0.30 - uTime*22.0));
+    float boil = 0.55 + 0.90*n;
+    float coreBoil = mix(1.0, boil, 0.25 + 0.5*smoothstep(0.0, Lc, z));
 
-  /* One face, doubled. The chord identity wants the near and the far wall of
-     the cone summed, and drawing the mesh double sided does that for free —
-     but it also doubles the fragments, and at chase distance this quad was
-     half the frame. The two walls carry very nearly the same |N.V| at the same
-     pixel, so the near one is worth exactly two of itself. */
-  float amt = dens * chord * skirt * boil * flick * pow(pw, 0.9) * lit * 2.0;
-  /* And it *ends*. A torch that fades all the way to the far end of its mesh
-     puts a large dim area in the frame, and a large dim area is exactly what
-     auto-exposure meters on: the first cut had the hull at 84% black in a burn
-     shot not because the core was too bright but because the tail was too big. */
-  amt *= smoothstep(0.80, 0.06 + pw*0.30, t);
-  /* Bright enough that the core clips — a frame in which nothing clips reads
-     as flat — but no brighter. At 170 the torches were most of the light in
-     the frame, auto-exposure stopped down to meet them, and a burn shot came
-     back with the hull at 85% black. Clipping a thin core is the read; boiling
-     the whole plume is a light meter problem. */
-  vec3 rad = col * amt * 108.0 + uColA * cell * amt * 46.0;
-
+    acc += (coreCol * dc * knot * coreBoil * uGain.x
+          + sheathCol * ds * boil * uGain.y
+          + skirtCol * dk * boil * uGain.z) * dt;
+    t += dt;
+  }
+  /* Bright enough that the core clips; the skirt never does. The whole
+     thing scales a little past linearly with power, so boost is not just a
+     longer plume but a harder one. */
+  vec3 rad = acc * pow(pw, 1.25) * lit;
+  if (uDbg > 5.5) {
+    // radiance contours, exposure-proof: red above 1, green above 0.1, blue above 0.01
+    float m = max(rad.r, max(rad.g, rad.b));
+    gl_FragColor = vec4(m > 1.0 ? 0.5 : 0.0, (m > 0.1 && m <= 1.0) ? 0.5 : 0.0, (m > 0.01 && m <= 0.1) ? 0.5 : 0.0, 1.0);
+    ${LOGD_F}
+    return;
+  }
   gl_FragColor = vec4(rad, 1.0);
 ${LOGD_F}
 }
@@ -196,10 +266,11 @@ ${LOGD_F}
 
 /* ---------------------------------------------------------- the throat core
    The one part of the drive that must never be allowed to fall below a few
-   pixels: a sub-pixel emissive is not dim, it is absent. A camera-facing quad
-   deep in each bell, sized so the bell mouth always contains a hot core no
-   matter what angle the ship is seen from, and occluded by the nozzle wall
-   from the side the way the real thing would be. */
+   pixels: a sub-pixel emissive is not dim, it is absent. A camera-facing
+   quad just aft of the throat, sized to the *throat* and not the bell mouth
+   — at the old 1.9 m it filled the bell with a white disc from every angle
+   and the nozzle read as a lamp — and occluded by the bell wall from the
+   side the way the real thing would be. */
 const THROAT_VERT = /* glsl */`
 ${LOGD_V_PARS}
 attribute vec3 aCenter;
@@ -209,7 +280,7 @@ varying vec2 vQ;
 void main(){
   vQ = uv;
   vec4 mv = modelViewMatrix * vec4(aCenter, 1.0);
-  mv.xy += position.xy * uSize * (0.74 + 0.34*clamp(uPower, 0.0, 1.8));
+  mv.xy += position.xy * uSize * (0.70 + 0.30*clamp(uPower, 0.0, 1.8));
   gl_Position = projectionMatrix * mv;
 ${LOGD_V}
 }
@@ -218,48 +289,57 @@ const THROAT_FRAG = /* glsl */`
 precision highp float;
 ${LOGD_F_PARS}
 uniform float uPower;
+uniform float uTime;
 uniform vec3  uColA;
 uniform vec3  uColB;
 varying vec2 vQ;
 void main(){
   vec2 d = vQ*2.0 - 1.0;
-  float r = length(d);
-  float m = step(r, 1.0);
-  float core = pow(max(1.0 - r, 0.0), 3.6);
-  float halo = pow(max(1.0 - r, 0.0), 1.3)*0.28;
+  float r2 = dot(d, d);
+  float m = step(r2, 1.0);
+  float core = exp(-r2*7.0);
+  float halo = exp(-r2*2.2)*0.22;
   /* Idle is a *lit* drive, not a burning one. The exponent is what separates
-     the two: a linear ramp made a parked ship look like it was under power,
-     which is the same mistake as a plume that never goes out. */
+     the two: a linear ramp made a parked ship look like it was under power. */
   float pw = max(clamp(uPower, 0.0, 1.8), 0.10);
-  vec3 c = mix(uColB, uColA, core);
-  gl_FragColor = vec4(c * (core*250.0 + halo*40.0) * pow(pw, 1.45) * m, 1.0);
+  float flick = 0.95 + 0.05*sin(uTime*47.0) * sin(uTime*13.0);
+  float hot = smoothstep(0.25, 1.25, pw);
+  vec3 c = mix(mix(uColB, uColA, 0.5), uColA, hot*core);
+  gl_FragColor = vec4(c * (core*160.0 + halo*12.0) * pow(pw, 1.6) * flick * m, 1.0);
 ${LOGD_F}
 }
 `;
 
-/* A cone of revolution with a barrel profile: it leaves the throat narrow,
-   fills the bell, then necks down into a long collimated column. Normals are
-   analytic rather than averaged, because a surface of revolution welded at the
-   seam gets one bad column of normals and this shader reads the normal
-   directly. */
-function plumeCone(len, seg = 26, rings = 24) {
-  const ss = (x) => { const u = Math.min(1, Math.max(0, x)); return u * u * (3 - 2 * u); };
-  const prof = (t) => (1.68 + 1.20 * ss(t / 0.17)) * (1 - 0.87 * ss((t - 0.18) / 0.52));
-  const g = new THREE.CylinderGeometry(1, 1, len, seg, rings, true);
-  const p = g.attributes.position, n = g.attributes.normal;
-  const h = 1 / (rings * 4);
-  for (let i = 0; i < p.count; i++) {
-    const cx = p.getX(i), cz = p.getZ(i), y = p.getY(i);
-    const t = Math.min(1, Math.max(0, (y + len / 2) / len));
-    const r = prof(t);
-    const dr = (prof(Math.min(1, t + h)) - prof(Math.max(0, t - h))) / (2 * h);
-    p.setX(i, cx * r); p.setZ(i, cz * r);
-    const nx = len * cx, ny = -dr, nz = len * cz;
-    const l = Math.hypot(nx, ny, nz) || 1;
-    n.setXYZ(i, nx / l, ny / l, nz / l);
+/* The bounding cone. Unit radius and z in [0,1]; the vertex shader applies
+   the live length and the cone law. Rings are packed toward the throat,
+   where the walls turn tightest against the liner. */
+function plumeCone(seg = 28, rings = 12) {
+  const pos = [], idx = [];
+  for (let j = 0; j <= rings; j++) {
+    const t = Math.pow(j / rings, 1.5);
+    for (let i = 0; i < seg; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      pos.push(Math.cos(a), Math.sin(a), t);
+    }
   }
-  g.translate(0, len / 2, 0);
-  g.rotateX(Math.PI / 2);
+  for (let j = 0; j < rings; j++) {
+    for (let i = 0; i < seg; i++) {
+      const a = j * seg + i, b = j * seg + (i + 1) % seg;
+      const c = a + seg, d = b + seg;
+      // outward winding (front faces point out of the cone)
+      idx.push(a, b, c, b, d, c);
+    }
+  }
+  // the far cap, so a view from astern still has a far wall to shade
+  const capC = pos.length / 3;
+  pos.push(0, 0, 1);
+  for (let i = 0; i < seg; i++) {
+    const a = rings * seg + i, b = rings * seg + (i + 1) % seg;
+    idx.push(a, b, capC);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
   return g;
 }
 
@@ -487,10 +567,12 @@ export function buildHull() {
      torches and the light they cast on the hull together — there is no second
      place that has to be kept in step. */
   const plumePower = { value: 0 };
+  // and the bell's radiant heat, which lags the throttle by a long way
+  const plumeHeat = { value: 0 };
   const PLUME_AT = [[11.0, -3.4, 24.4], [-11.0, -3.4, 24.4]];
   const drive = {
-    power: plumePower, at: PLUME_AT, len: 20, rad: 2.7,
-    col: [0.52, 0.72, 1.0], gain: 34,
+    power: plumePower, heat: plumeHeat, at: PLUME_AT, len: 24, rad: 2.6,
+    col: [0.50, 0.70, 1.0], gain: 70,
   };
 
   const paint = dress(new THREE.MeshStandardMaterial({
@@ -2180,61 +2262,96 @@ export function buildHull() {
 
   /* -------------------------------------------------------- engine plumes
      Both torches are one mesh and both throat cores are another, so the whole
-     drive costs two draws rather than the four the old disc-and-cone pair did.
-     Radiance is authored in real HDR: the core runs 200-500 units against a
-     clip point around 120, which is what makes an engine read as a light
-     source rather than as a pale shape painted inside the bell. */
+     drive costs two draws. Radiance is authored in real HDR: the core runs to
+     several hundred units against a clip point around 120, which is what
+     makes an engine read as a light source rather than as a pale shape
+     painted inside the bell. */
   const engineMats = [];
   {
-    const PLEN = 26;
-    const cones = nacelles.map((n) => place(plumeCone(PLEN), {
-      pos: [n.x, n.y, n.z + 7.4],
-    }));
-    const geo = mergeGeometries(cones, false);
-    cones.forEach((c) => c.dispose());
+    // bounding cones, one per nacelle, with the throat datum as an attribute
+    const cone = plumeCone();
+    const nq = nacelles.length;
+    const nv = cone.attributes.position.count;
+    const pos = new Float32Array(nq * nv * 3), ctr = new Float32Array(nq * nv * 3);
+    const idx = [];
+    for (let i = 0; i < nq; i++) {
+      const n = nacelles[i];
+      pos.set(cone.attributes.position.array, i * nv * 3);
+      for (let v = 0; v < nv; v++) {
+        ctr[(i * nv + v) * 3] = n.x; ctr[(i * nv + v) * 3 + 1] = n.y; ctr[(i * nv + v) * 3 + 2] = n.z + 7.4;
+      }
+      for (let k = 0; k < cone.index.count; k++) idx.push(cone.index.array[k] + i * nv);
+    }
+    cone.dispose();
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('aCenter', new THREE.BufferAttribute(ctr, 3));
+    geo.setIndex(idx);
     const mat = new THREE.ShaderMaterial({
       vertexShader: PLUME_VERT, fragmentShader: PLUME_FRAG,
       transparent: true, depthWrite: false,
-      // the far wall only — see the note by the chord term
+      /* The far wall. The march needs one fragment per pixel the volume
+         covers and the far wall is the one that is still there when the
+         camera is inside the cone — and it is the wall the bell occludes from
+         the side, which is what hides the core inside the nozzle exactly as
+         the real bell would. */
       side: THREE.BackSide,
       blending: THREE.CustomBlending,
       blendEquation: THREE.AddEquation,
       blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
       uniforms: {
         uTime: { value: 0 }, uPower: plumePower,
-        uColA: { value: new THREE.Color(1.00, 0.97, 0.94) },
-        uColB: { value: new THREE.Color(0.40, 0.62, 1.00) },
-        uColC: { value: new THREE.Color(0.16, 0.20, 0.78) },
+        uLen: { value: 20 },
+        uCamLocal: { value: new THREE.Vector3() },
+        uColA: { value: new THREE.Color(1.00, 0.97, 0.93) },
+        uColB: { value: new THREE.Color(0.42, 0.64, 1.00) },
+        uColC: { value: new THREE.Color(0.24, 0.26, 0.90) },
+        /* Radiance per metre of path, against a sunlit hull near 1. The core
+           integrates to twenty-odd across its 1.6 m chord — thirty times the
+           hull, which clips at any exposure keyed to the ship — and to
+           hundreds down the axis; the sheath to a few; the skirt to a
+           fraction. Uniforms so they can be tuned from a probe. The first
+           cut ran the core at 210 and the sheath at 9: a forty-metre white
+           bar, lens ghosts the size of the nacelle, and an exposure that
+           put the hull at black. */
+        uGain: { value: new THREE.Vector3(5, 0.03, 0.006) },
+        uDbg: { value: 0 },
       },
     });
     const plume = new THREE.Mesh(geo, mat);
     plume.renderOrder = 12;
     plume.frustumCulled = false;
+    // the camera in hull metres, and the live length, once per draw
+    plume.onBeforeRender = (renderer, scene, camera) => {
+      const u = mat.uniforms;
+      u.uCamLocal.value.setFromMatrixPosition(camera.matrixWorld);
+      plume.worldToLocal(u.uCamLocal.value);
+      u.uLen.value = 16 + 37 * Math.max(0.1, Math.min(1.8, plumePower.value));
+    };
     root.add(plume);
     engineMats.push(mat);
 
-    // the throat cores, one quad each, camera facing
+    // the throat cores, one quad each, camera facing, just aft of the throat
     const q = [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, 1, 0, 1]];
-    const nq = nacelles.length;
-    const pos = new Float32Array(nq * 12), uvv = new Float32Array(nq * 8);
-    const ctr = new Float32Array(nq * 12);
-    const idx = new Uint16Array(nq * 6);
+    const tpos = new Float32Array(nq * 12), uvv = new Float32Array(nq * 8);
+    const tctr = new Float32Array(nq * 12);
+    const tidx = new Uint16Array(nq * 6);
     for (let i = 0; i < nq; i++) {
       const n = nacelles[i];
       for (let k = 0; k < 4; k++) {
         const v = i * 4 + k;
-        pos[v * 3] = q[k][0]; pos[v * 3 + 1] = q[k][1];
+        tpos[v * 3] = q[k][0]; tpos[v * 3 + 1] = q[k][1];
         uvv[v * 2] = q[k][2]; uvv[v * 2 + 1] = q[k][3];
-        ctr[v * 3] = n.x; ctr[v * 3 + 1] = n.y; ctr[v * 3 + 2] = n.z + 10.9;
+        tctr[v * 3] = n.x; tctr[v * 3 + 1] = n.y; tctr[v * 3 + 2] = n.z + 7.7;
       }
       const b = i * 4;
-      idx.set([b, b + 1, b + 2, b, b + 2, b + 3], i * 6);
+      tidx.set([b, b + 1, b + 2, b, b + 2, b + 3], i * 6);
     }
     const tg = new THREE.BufferGeometry();
-    tg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    tg.setAttribute('position', new THREE.BufferAttribute(tpos, 3));
     tg.setAttribute('uv', new THREE.BufferAttribute(uvv, 2));
-    tg.setAttribute('aCenter', new THREE.BufferAttribute(ctr, 3));
-    tg.setIndex(new THREE.BufferAttribute(idx, 1));
+    tg.setAttribute('aCenter', new THREE.BufferAttribute(tctr, 3));
+    tg.setIndex(new THREE.BufferAttribute(tidx, 1));
     const tmat = new THREE.ShaderMaterial({
       vertexShader: THROAT_VERT, fragmentShader: THROAT_FRAG,
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
@@ -2243,10 +2360,9 @@ export function buildHull() {
       blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
       uniforms: {
         uTime: { value: 0 }, uPower: plumePower,
-        // Sized so the bell mouth always holds a hot core, and no larger: the
-        // nozzle wall has to be able to occlude it from the side or the ship
-        // wears a glowing halo round each nacelle.
-        uSize: { value: 1.90 * M },
+        // The throat is 1.7 m across the liner at this station; the quad sits
+        // inside it so the bell wall can occlude it from the side.
+        uSize: { value: 1.25 * M },
         uColA: { value: new THREE.Color(1.00, 0.98, 0.95) },
         uColB: { value: new THREE.Color(0.42, 0.66, 1.00) },
       },
@@ -2270,7 +2386,7 @@ export function buildHull() {
   });
 
   return {
-    root, engineMats, radiator, vanes, dishPivot, strobe, lamps, gear: hullOut.gear,
+    root, engineMats, plumeHeat, radiator, vanes, dishPivot, strobe, lamps, gear: hullOut.gear,
     nacelles: nacelles.map((n) => new THREE.Vector3(n.x * M, n.y * M, (n.z + 13) * M)),
     length: 84 * M,
   };

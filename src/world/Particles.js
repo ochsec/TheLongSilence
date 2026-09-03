@@ -46,7 +46,8 @@ const RCS = [
   { p: [5.6, 3.6, 6], bow: false, side: 1 },
   { p: [-5.6, 3.6, 6], bow: false, side: -1 },
 ];
-const NACELLES = [[11.0, -3.4, 24.4], [-11.0, -3.4, 24.4]];
+// the bell mouths: the carved bell runs z 23.6 (throat) to 28.6 (lip)
+const NACELLES = [[11.0, -3.4, 28.6], [-11.0, -3.4, 28.6]];
 const VENTS = [
   { p: [5.4, 0.4, -12.0], d: [1.0, 0.35, 0.1] },
   { p: [-5.4, -1.2, -4.0], d: [-1.0, -0.2, 0.15] },
@@ -56,8 +57,9 @@ const VENTS = [
 
 const SPRITE_VERT = /* glsl */`
 ${LOGD_V_PARS}
-attribute vec4 aData;      // size (world units), fade 0..1, kind, seed
+attribute vec4 aData;      // size (local units), fade 0..1, kind, seed
 uniform float uScale;      // drawing-buffer height * 0.5 * P[1][1]
+uniform float uUnit;       // local units -> world units (the group's scale)
 uniform float uTime;
 varying float vFade;
 varying float vKind;
@@ -67,7 +69,13 @@ varying vec3  vVdir;
 void main(){
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   float dv = max(length(mv.xyz), 1e-4);
-  float px = aData.x * uScale / dv;
+  /* The pools under the ship are authored in hull metres and ride a group
+     scaled by M; the position picks the scale up through modelViewMatrix but
+     a size attribute does not. Without uUnit a 20 cm ember was a 200 m
+     sprite — clamped to 96 px, hundreds of them overlapping into two soft
+     orange balls that were what the whole drive read as from the chase
+     camera. */
+  float px = aData.x * uUnit * uScale / dv;
   // three pixels, and the flux paid back: widening a sprite dims it by the
   // area it gained, short of exact so the faint end still exists
   const float MIN_PX = 3.0;
@@ -149,13 +157,17 @@ void main(){
   float skirt = exp(-r2*1.6)*0.30;
   vec3 col = vec3(0.0);
   if(vKind < 0.5){
-    // ember: white-blue at birth, cooling through orange, gone
+    /* ember: a droplet of hot plasma leaving the core, white at birth and
+       cooling through the recombination blue to violet, gone. There is no
+       soot in a fusion exhaust, so nothing here is ever orange — the orange
+       the old ramp cooled through was the one warm thing in the frame and it
+       read as sparks off a grinder. Authored in HDR: the young ones clip. */
     float t = 1.0 - vFade;
-    vec3 hot = vec3(1.00, 0.96, 0.90), warm = vec3(1.00, 0.55, 0.22), cold = vec3(0.45, 0.16, 0.06);
-    vec3 c = mix(hot, warm, smoothstep(0.0, 0.45, t));
-    c = mix(c, cold, smoothstep(0.45, 1.0, t));
-    float k = pow(vFade, 1.6)*(1.0 - smoothstep(0.85, 1.0, t));
-    col = c*(core + skirt)*k*2.0;
+    vec3 hot = vec3(1.00, 0.97, 0.94), warm = vec3(0.55, 0.72, 1.00), cold = vec3(0.22, 0.20, 0.60);
+    vec3 c = mix(hot, warm, smoothstep(0.0, 0.35, t));
+    c = mix(c, cold, smoothstep(0.35, 1.0, t));
+    float k = pow(vFade, 2.2)*(1.0 - smoothstep(0.85, 1.0, t));
+    col = c*(core + skirt)*k*40.0;
   } else if(vKind < 1.5){
     // frost: a faint lit grain and a hard flash when a facet turns to the key
     float ph = fract(vSeed*7.31 + uTime*(0.6 + vSeed*1.9));
@@ -311,6 +323,7 @@ function spriteMat(frag, blending) {
     transparent: true, depthWrite: false, depthTest: true,
     uniforms: {
       uScale: { value: 500 },
+      uUnit: { value: M },
       uTime: { value: 0 },
       uSunV: HULL_LIGHT.uSunV,
       uSunTint: HULL_LIGHT.uSunTint,
@@ -510,7 +523,7 @@ export class SpaceParticles {
       const sp = 22 + Math.random() * 14;
       this.puffs.emit(px + j() * 0.2, py + j() * 0.2, pz + j() * 0.2,
         (dx + j()) * sp, (dy + j()) * sp, (dz + j()) * sp,
-        0.22 + Math.random() * 0.16, 0.20, 0.9 + Math.random() * 0.7, 0);
+        0.22 + Math.random() * 0.16, 0.5, 2.4 + Math.random() * 1.8, 0);
     }
   }
 
@@ -545,21 +558,25 @@ export class SpaceParticles {
     }
     this.puffs.step(dt, 1.6, puffShape);
 
-    // ---- embers off the torch, scaled by drive power
+    /* ---- embers off the torch. Sparse and fast: a few droplets a second
+       flung out of the core at a good fraction of the exhaust speed, alive
+       for a third of a second. They are a garnish on the plume, not the
+       plume — the volume in hull.js is the effect, and at the old 110 a
+       second these were most of what the drive looked like. */
     {
       const pw = ship.power || 0;
-      const rate = pw > 0.08 ? 55 * Math.min(1.6, pw) : 0;
+      const rate = pw > 0.30 ? 14 * Math.min(1.6, pw) : 0;
       this._emAcc += rate * NACELLES.length * dt;
       while (this._emAcc >= 1) {
         this._emAcc -= 1;
         const n = NACELLES[Math.floor(Math.random() * NACELLES.length)];
-        const a = Math.random() * Math.PI * 2, rr = Math.random() * 1.4;
-        const spd = 22 + Math.random() * 40 * Math.min(1, pw);
-        this.embers.emit(n[0] + Math.cos(a) * rr, n[1] + Math.sin(a) * rr, n[2] + Math.random() * 2.5,
-          Math.cos(a) * rr * 2.2 + (Math.random() - 0.5) * 3, Math.sin(a) * rr * 2.2 + (Math.random() - 0.5) * 3, spd,
-          0.35 + Math.random() * 0.75, 0.08 + Math.random() * 0.14, 0.04);
+        const a = Math.random() * Math.PI * 2, rr = 0.4 + Math.random() * 1.0;
+        const spd = 90 + Math.random() * 160 * Math.min(1.6, pw);
+        this.embers.emit(n[0] + Math.cos(a) * rr * 0.6, n[1] + Math.sin(a) * rr * 0.6, n[2] + Math.random() * 3.0,
+          Math.cos(a) * rr * 6.0 + (Math.random() - 0.5) * 4, Math.sin(a) * rr * 6.0 + (Math.random() - 0.5) * 4, spd,
+          0.18 + Math.random() * 0.30, 0.30 + Math.random() * 0.35, 0.10);
       }
-      this.embers.step(dt, 0.4, emberShape);
+      this.embers.step(dt, 0.2, emberShape);
     }
 
     // ---- frost: a valve vents for a second every several seconds
@@ -586,7 +603,7 @@ export class SpaceParticles {
           const spd = 4 + Math.random() * 5;
           this.puffs.emit(v.p[0], v.p[1], v.p[2],
             (v.d[0] + j()) * spd, (v.d[1] + j()) * spd, (v.d[2] + j()) * spd,
-            0.9 + Math.random() * 0.6, 0.3, 2.4 + Math.random() * 1.6, 1);
+            0.9 + Math.random() * 0.6, 0.6, 4.0 + Math.random() * 2.5, 1);
         }
       }
     }
